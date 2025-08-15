@@ -1,5 +1,6 @@
 package org.shypl.tool.utils
 
+import java.io.Closeable
 import kotlin.concurrent.Volatile
 
 interface Cancelable {
@@ -46,4 +47,8 @@ class CompositeCancelable(targets: Collection<Cancelable>) : Cancelable {
 		targets.forEach(Cancelable::cancel)
 		targets.clear()
 	}
+}
+
+fun Cancelable.asCloseable(): Closeable {
+	return Closeable { this.cancel() }
 }
