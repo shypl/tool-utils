@@ -57,7 +57,7 @@ class WorkerEventChannel<E : Any>(
 		}
 		
 		fun clear() {
-			receivers.toList().forEach { it.cancel() }
+			receivers.forEach { it.cancel() }
 		}
 	}
 	
