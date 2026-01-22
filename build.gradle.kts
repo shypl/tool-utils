@@ -1,5 +1,5 @@
 plugins {
-	kotlin("jvm") version "2.2.20"
+	kotlin("jvm") version "2.3.0"
 	id("java-library")
 	id("maven-publish")
 	id("nebula.release") version "19.0.10"
@@ -20,8 +20,8 @@ repositories {
 }
 
 dependencies {
-	implementation("org.shypl.tool:tool-lang:1.0.0")
-	implementation("com.fasterxml.jackson.core:jackson-annotations:2.18.2")
+	implementation("org.shypl.tool:tool-lang:1.0.1")
+	implementation("com.fasterxml.jackson.core:jackson-annotations:2.21")
 	implementation(kotlin("reflect"))
 	testImplementation(kotlin("test"))
 }
