@@ -11,6 +11,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KClass
 
+/**
+ * Thread-safe EventChannel
+ */
 class WorkerEventChannel<E : Any>(
 	assistant: Assistant,
 	private val emerger: EventEmerger<E>,
@@ -20,8 +23,8 @@ class WorkerEventChannel<E : Any>(
 	private val worker = Worker(assistant, errorHandler)
 	private val receiversMap = ConcurrentHashMap<KClass<out E>, Receivers>()
 	
-	override fun <T : E> receiveEvent(type: KClass<T>, receiver: (T) -> Unit): Cancelable {
-		return receiversMap.getOrPut(type, this::Receivers).add(receiver)
+	override fun <T : E> observeEvent(type: KClass<T>, fn: (T) -> Unit): Cancelable {
+		return receiversMap.getOrPut(type, this::Receivers).add(fn)
 	}
 	
 	override fun dispatchEvent(event: E) {

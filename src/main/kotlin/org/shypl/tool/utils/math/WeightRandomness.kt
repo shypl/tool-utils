@@ -8,6 +8,10 @@ class WeightRandomness<T>(
 	val weights: WeightRandomizer
 ) : Supplier<T> {
 	
+	init {
+		require(values.size == weights.size) { "Values size (${values.size}) must match weights size (${weights.size})" }
+	}
+	
 	constructor(values: List<T>, weights: IntArray) : this(values, WeightRandomizer.Fixed(weights))
 	constructor(values: List<T>, weights: List<Int>) : this(values, WeightRandomizer.Fixed(weights))
 	constructor(pairs: Collection<Pair<T, Int>>) : this(pairs.map { it.first }, pairs.map { it.second })

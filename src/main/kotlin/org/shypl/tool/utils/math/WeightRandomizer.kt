@@ -5,6 +5,8 @@ import kotlin.random.Random
 
 abstract class WeightRandomizer {
 	protected abstract val totalWeight: Int
+
+	abstract val size: Int
 	
 	abstract fun getWeight(index: Int): Int
 	
@@ -29,6 +31,9 @@ abstract class WeightRandomizer {
 	class Fixed(private var weights: IntArray) : WeightRandomizer() {
 		constructor(weights: List<Int>) : this(weights.toIntArray())
 		
+		override val size: Int
+			get() = weights.size
+
 		override val totalWeight = weights.sum()
 		override fun getWeight(index: Int) = weights[index]
 	}
@@ -37,6 +42,9 @@ abstract class WeightRandomizer {
 		
 		override var totalWeight: Int = 0
 		
+		override val size: Int
+			get() = weights.size
+
 		init {
 			update()
 		}

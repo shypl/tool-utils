@@ -8,17 +8,20 @@ import org.shypl.tool.utils.protect
 import java.util.*
 import kotlin.reflect.KClass
 
+/**
+ * Not thread-safe EventChannel
+ */
 class DirectEventChannel<E : Any>(
 	private val emerger: EventEmerger<E>,
 	private val errorHandler: ErrorHandler
 ) : ClearableEventChannel<E> {
 	
-	private val receiversMap = HashMap<KClass<out E>, Receivers>()
+	private val observersMap = HashMap<KClass<out E>, Observers>()
 	private var deferredQueue: ArrayList<Deferred>? = null
 	@Volatile private var dispatching = false
 	
-	override fun <T : E> receiveEvent(type: KClass<T>, receiver: (T) -> Unit): Cancelable {
-		return receiversMap.getOrPut(type, this::Receivers).add(receiver)
+	override fun <T : E> observeEvent(type: KClass<T>, fn: (T) -> Unit): Cancelable {
+		return observersMap.getOrPut(type, this::Observers).add(fn)
 	}
 	
 	override fun dispatchEvent(event: E) {
@@ -28,11 +31,20 @@ class DirectEventChannel<E : Any>(
 		else {
 			dispatching = true
 			emerger.emerge(event::class).forEach {
-				receiversMap[it]?.dispatch(event)
+				observersMap[it]?.dispatch(event)
 			}
 			dispatching = false
 			
 			processDeferred()
+		}
+	}
+	
+	override fun clear() {
+		if (dispatching) {
+			defer(Deferred.Clear(this))
+		}
+		else {
+			observersMap.values.forEach { it.clear() }
 		}
 	}
 	
@@ -53,15 +65,6 @@ class DirectEventChannel<E : Any>(
 		
 	}
 	
-	override fun clear() {
-		if (dispatching) {
-			defer(Deferred.Clear(this))
-		}
-		else {
-			receiversMap.values.forEach { it.clear() }
-		}
-	}
-	
 	private sealed interface Deferred {
 		
 		fun execute()
@@ -70,8 +73,8 @@ class DirectEventChannel<E : Any>(
 			override fun execute() = channel.dispatchEvent(event)
 		}
 		
-		class Cancel(private val receiver: DirectEventChannel<out Any>.Receiver) : Deferred {
-			override fun execute() = receiver.cancel()
+		class Cancel(private val observer: DirectEventChannel<out Any>.Observer) : Deferred {
+			override fun execute() = observer.cancel()
 		}
 		
 		class Clear(private val channel: DirectEventChannel<*>) : Deferred {
@@ -79,18 +82,18 @@ class DirectEventChannel<E : Any>(
 		}
 	}
 	
-	private inner class Receivers {
-		private val receivers = ArrayList<Receiver>()
+	private inner class Observers {
+		private val observers = ArrayList<Observer>()
 		
 		fun <T : Any> add(receiver: (T) -> Unit): Cancelable {
 			@Suppress("UNCHECKED_CAST")
-			val r = Receiver(receiver as (Any) -> Unit, receivers)
-			receivers.add(r)
+			val r = Observer(receiver as (Any) -> Unit, observers)
+			observers.add(r)
 			return r
 		}
 		
 		fun dispatch(event: Any) {
-			receivers.forEach {
+			observers.forEach {
 				errorHandler.protect("DirectEventChannel run code uncaught error") {
 					it.receive(event)
 				}
@@ -98,27 +101,27 @@ class DirectEventChannel<E : Any>(
 		}
 		
 		fun clear() {
-			receivers.clearAndEach { it.cancel() }
+			observers.clearAndEach { it.cancel() }
 		}
 	}
 	
-	private inner class Receiver(
-		@Volatile private var receiver: (Any) -> Unit,
-		@Volatile private var receivers: MutableCollection<Receiver>,
+	private inner class Observer(
+		@Volatile private var fn: (Any) -> Unit,
+		@Volatile private var observers: MutableCollection<Observer>,
 	) : Cancelable {
 		override fun cancel() {
 			if (dispatching) {
 				defer(Deferred.Cancel(this))
 			}
 			else {
-				receivers.remove(this)
-				receivers = Collections.emptyList()
-				receiver = EMPTY_FUNCTION_1
+				observers.remove(this)
+				observers = Collections.emptyList()
+				fn = EMPTY_FUNCTION_1
 			}
 		}
 		
 		fun receive(event: Any) {
-			receiver(event)
+			fn(event)
 		}
 	}
 }

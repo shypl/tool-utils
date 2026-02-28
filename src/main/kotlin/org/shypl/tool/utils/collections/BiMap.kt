@@ -44,19 +44,30 @@ class HashBiMap<K, V>(initialCapacity: Int) : HashMap<K, V>(initialCapacity), Mu
 	}
 	
 	override fun put(key: K, value: V): V? {
-		reverse[value] = key
-		return super.put(key, value)
-	}
-	
-	override fun putAll(from: Map<out K, V>) {
-		reverse.putAll(from.map { it.value to it.key }.toMap())
-		super.putAll(from)
-	}
-	
-	override fun remove(key: K): V? {
-		return super<HashMap>.remove(key).also {
-			reverse.remove(it)
+		val oldKey = reverse.remove(value)
+		if (oldKey != null && oldKey != key) {
+			super<HashMap>.remove(oldKey)
 		}
+		val oldValue = super.put(key, value)
+		if (oldValue != null) {
+			reverse.remove(oldValue)
+		}
+		reverse[value] = key
+		return oldValue
+	}
+
+	override fun putAll(from: Map<out K, V>) {
+		for (entry in from) {
+			put(entry.key, entry.value)
+		}
+	}
+
+	override fun remove(key: K): V? {
+		val value = super<HashMap>.remove(key)
+		if (value != null) {
+			reverse.remove(value)
+		}
+		return value
 	}
 	
 	override fun remove(key: K, value: V): Boolean {

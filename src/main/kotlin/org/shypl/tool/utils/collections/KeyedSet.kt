@@ -131,6 +131,11 @@ abstract class AbstractKeyedSet<K : Any, E : Any>(protected val keyer: (E) -> K)
 }
 
 abstract class AbstractMapKeyedSet<K : Any, E : Any, M : Map<K, E>>(keyer: (E) -> K, protected val map: M) : AbstractKeyedSet<K, E>(keyer) {
+	override fun contains(element: E): Boolean {
+		val key = keyer(element)
+		return map[key] == element
+	}
+
 	override val size: Int
 		get() = map.size
 	
@@ -218,8 +223,7 @@ open class MapMutableKeyedSet<K : Any, E : Any>(keyer: (E) -> K, map: MutableMap
 	
 	override fun remove(element: E): Boolean {
 		val key = keyer(element)
-		val prev = map.remove(key)
-		return prev != null
+		return map.remove(key, element)
 	}
 	
 	override fun get(key: K): E? {

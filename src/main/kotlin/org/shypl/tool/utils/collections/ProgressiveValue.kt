@@ -16,6 +16,10 @@ class MapProgressiveValue<P: Comparable<P>, V : Any>(map: Map<P, V>) : Progressi
 	
 	override val elements = map.toList().sortedBy { it.first }
 	
+	init {
+		require(elements.isNotEmpty()) { "ProgressiveValue elements must not be empty" }
+	}
+	
 	override fun get(progress: P): V {
 		var last = elements.first().second
 		

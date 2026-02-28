@@ -25,13 +25,13 @@ interface EventEmerger<E : Any> {
 		
 		override fun emerge(type: KClass<*>): Array<KClass<out E>> {
 			return map.getOrPut(type) {
-				val list = mutableListOf<KClass<out E>>()
+				val list = LinkedHashSet<KClass<out E>>()
 				collectSuperClasses(type, list)
 				convertTypes(list)
 			}
 		}
 		
-		private fun collectSuperClasses(type: KClass<*>, target: MutableList<KClass<out E>>) {
+		private fun collectSuperClasses(type: KClass<*>, target: MutableSet<KClass<out E>>) {
 			if (type.isSubclassOf(this.type)) {
 				@Suppress("UNCHECKED_CAST")
 				target.add(type as KClass<out E>)
@@ -39,7 +39,7 @@ interface EventEmerger<E : Any> {
 			}
 		}
 		
-		private fun convertTypes(list: MutableList<KClass<out E>>): Array<KClass<out E>> {
+		private fun convertTypes(list: Collection<KClass<out E>>): Array<KClass<out E>> {
 			@Suppress("UNCHECKED_CAST")
 			return if (list.isEmpty()) (EMPTY as Array<KClass<out E>>) else list.toTypedArray()
 		}
