@@ -112,15 +112,15 @@ private fun <K : Any, E : Any> MutableMap<K, E>.addElements(keyer: (E) -> K, ele
 	return this
 }
 
-private object EmptyKeyedSet : KeyedSet<Nothing, Nothing> {
+private object EmptyKeyedSet : KeyedSet<Any, Any> {
 	override val size: Int get() = 0
-	override val keys: Set<Nothing> get() = emptySet()
+	override val keys: Set<Any> get() = emptySet()
 	override fun isEmpty(): Boolean = true
-	override fun get(key: Nothing): Nothing? = null
-	override fun containsKey(key: Nothing): Boolean = false
-	override fun contains(element: Nothing): Boolean = false
-	override fun containsAll(elements: Collection<Nothing>): Boolean = false
-	override fun iterator(): Iterator<Nothing> = emptyList<Nothing>().iterator()
+	override fun get(key: Any): Any? = null
+	override fun containsKey(key: Any): Boolean = false
+	override fun contains(element: Any): Boolean = false
+	override fun containsAll(elements: Collection<Any>): Boolean = elements.isEmpty()
+	override fun iterator(): Iterator<Any> = emptyList<Any>().iterator()
 }
 
 

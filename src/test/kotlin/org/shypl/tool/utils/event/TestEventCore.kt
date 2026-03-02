@@ -28,6 +28,13 @@ class TestEventCore {
 		assertTrue(childTypes.contains(E::class))
 		
 		assertTrue(deep.emerge(String::class).isEmpty())
+
+		val otherTypes = deep.emerge(Other::class).toList()
+		assertTrue(otherTypes.contains(Other::class))
+		assertTrue(otherTypes.contains(E::class))
+
+		val rootTypes = deep.emerge(E::class).toList()
+		assertEquals(listOf(E::class), rootTypes)
 	}
 	
 	@Test

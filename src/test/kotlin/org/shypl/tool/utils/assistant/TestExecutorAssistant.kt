@@ -9,6 +9,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
@@ -105,5 +106,19 @@ class TestExecutorAssistant {
 		finally {
 			executor.shutdownNow()
 		}
+	}
+	@Test
+	fun testShutdown() {
+		val executor = Executors.newSingleThreadExecutor()
+		val assistant = ExecutorAssistant(executor) { _, _ -> }
+		executor.shutdown()
+		
+		var executed = false
+		assistant.execute { executed = true }
+		assertFalse(executed)
+		
+		val cancelable = assistant.charge { executed = true }
+		assertEquals(Cancelable.DUMMY, cancelable)
+		assertFalse(executed)
 	}
 }

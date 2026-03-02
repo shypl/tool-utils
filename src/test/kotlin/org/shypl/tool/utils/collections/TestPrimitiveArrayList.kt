@@ -80,4 +80,12 @@ class TestPrimitiveArrayList {
 		assertEquals(3, list.getSourceArray<LongArray>()[0])
 		assertFailsWith<IndexOutOfBoundsException> { list[3] }
 	}
+	@Test
+	fun testSizeConstructors() {
+		assertEquals(5, BooleanArrayList(5).size)
+		assertEquals(5, ByteArrayList(5).size)
+		assertEquals(5, DoubleArrayList(5).size)
+		assertEquals(5, IntArrayList(5).size)
+		assertEquals(5, LongArrayList(5).size)
+	}
 }

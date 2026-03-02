@@ -65,6 +65,7 @@ class TestWeightRandomness {
 	@Test
 	fun testWeightRandomizerFixedAndDynamic() {
 		val fixed = WeightRandomizer.Fixed(intArrayOf(1, 2))
+		assertEquals(2, fixed.size)
 		repeat(100) {
 			assertTrue(fixed.nextIndex() in 0..1)
 			assertTrue(fixed.nextWeight() in 1..2)
@@ -78,6 +79,7 @@ class TestWeightRandomness {
 				Supplier { second.get() },
 			),
 		)
+		assertEquals(2, dynamic.size)
 		
 		repeat(50) {
 			assertTrue(dynamic.nextIndex() in 0..1)
@@ -101,6 +103,22 @@ class TestWeightRandomness {
 		
 		assertFailsWith<IllegalArgumentException> {
 			WeightRandomizer.Dynamic(listOf(Supplier { 0 }))
+		}
+	}
+
+	@Test
+	fun testWeightRandomizerFixedInvalid() {
+		assertFailsWith<IllegalArgumentException> {
+			WeightRandomizer.Fixed(intArrayOf())
+		}
+		assertFailsWith<IllegalArgumentException> {
+			WeightRandomizer.Fixed(listOf())
+		}
+		assertFailsWith<IllegalArgumentException> {
+			WeightRandomizer.Fixed(intArrayOf(1, -1))
+		}
+		assertFailsWith<IllegalArgumentException> {
+			WeightRandomizer.Fixed(intArrayOf(0, 0))
 		}
 	}
 }

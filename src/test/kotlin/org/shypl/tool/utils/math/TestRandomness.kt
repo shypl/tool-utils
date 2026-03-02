@@ -11,8 +11,20 @@ class TestRandomness {
 	fun testGambleSpecialChances() {
 		assertTrue(Randomness.gamble(1.0))
 		assertTrue(!Randomness.gamble(0.0))
-		Randomness.gamble(0.5)
-		Randomness.gamble(0.25)
+		
+		var gotTrue = false
+		var gotFalse = false
+		repeat(100) {
+			if (Randomness.gamble(0.5)) gotTrue = true else gotFalse = true
+		}
+		assertTrue(gotTrue && gotFalse)
+		
+		gotTrue = false
+		gotFalse = false
+		repeat(100) {
+			if (Randomness.gamble(0.25)) gotTrue = true else gotFalse = true
+		}
+		assertTrue(gotTrue && gotFalse)
 	}
 	
 	@Test

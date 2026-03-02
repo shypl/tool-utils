@@ -130,4 +130,49 @@ class TestCoreUtils {
 		MaybeStartable.DUMMY.start().also { assertNull(it) }
 		DummyCloseable.close()
 	}
+	@Test
+	fun testFutureAsCancelable() {
+		val future = java.util.concurrent.CompletableFuture<String>()
+		val cancelable = future.asCancelable()
+		cancelable.cancel()
+		assertTrue(future.isCancelled)
+	}
+
+	@Test
+	fun testCancelableMediatorAssignAndRelease() {
+		var canceled = 0
+		val c1 = Cancelable { canceled += 1 }
+		val c2 = Cancelable { canceled += 2 }
+
+		val mediator = MediatorCancelable()
+		mediator.assign(c1)
+		mediator.assign(c2)
+
+		mediator.cancel()
+		assertEquals(2, canceled)
+
+		mediator.release()
+		mediator.cancel()
+		assertEquals(2, canceled)
+	}
+
+	@Test
+	fun testCompositeCancelableEmpty() {
+		val composite = Cancelable.composite()
+		composite.cancel()
+	}
+
+	@Test
+	fun testErrorHandlerProtect() {
+		var handled = false
+		val handler = ErrorHandler { _, _ -> handled = true }
+		handler.protect("no logic") {
+			// fine
+		}
+		assertFalse(handled)
+		handler.protect("error") {
+			error("fail")
+		}
+		assertTrue(handled)
+	}
 }

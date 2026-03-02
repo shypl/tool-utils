@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 class TestArrayOblivionQueue {
 	@Test
@@ -75,5 +76,18 @@ class TestArrayOblivionQueue {
 		assertEquals(null, queue.poll())
 		
 		assertEquals(0, queue.size)
+	}
+
+	@Test
+	fun `get and clear`() {
+		val queue = ArrayOblivionQueue<Int>(3)
+		queue.add(1)
+		queue.add(2)
+		assertEquals(1, queue.get(0))
+		assertEquals(2, queue.get(1))
+
+		queue.clear()
+		assertEquals(0, queue.size)
+		assertNull(queue.poll())
 	}
 }

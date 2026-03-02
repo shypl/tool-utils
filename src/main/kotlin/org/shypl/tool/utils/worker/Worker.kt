@@ -20,6 +20,7 @@ open class Worker(
 	@Volatile private var workingThread: Long = -1
 	@Volatile private var _working = false
 	@Volatile private var _relaxed = true
+	private var holds = 0
 	
 	val working: Boolean
 		get() = _working
@@ -57,11 +58,16 @@ open class Worker(
 	fun capture(): Boolean {
 		synchronized(lock) {
 			if (_working) {
-				return accessible
+				if (accessible) {
+					holds++
+					return true
+				}
+				return false
 			}
 			_working = true
+			holds = 1
+			assignWorkingThread()
 		}
-		assignWorkingThread()
 		return true
 	}
 	
@@ -70,8 +76,18 @@ open class Worker(
 			if (!_working || !accessible) {
 				return
 			}
+			
+			if (holds > 0) {
+				if (--holds > 0) {
+					return
+				}
+			}
+			else {
+				errorHandler.handleErrorFullSafety("Worker excess release")
+				return
+			}
+			loseWorkingThread()
 		}
-		loseWorkingThread()
 		scheduleNextTask()
 	}
 	
@@ -134,9 +150,18 @@ open class Worker(
 	
 	
 	private fun work(task: () -> Unit) {
-		assignWorkingThread()
+		synchronized(lock) {
+			holds = 1
+			assignWorkingThread()
+		}
 		runTask(task)
-		loseWorkingThread()
+		synchronized(lock) {
+			if (holds > 1) {
+				errorHandler.handleErrorFullSafety("Worker unreleased capture on task completion")
+			}
+			holds = 0
+			loseWorkingThread()
+		}
 		scheduleNextTask()
 	}
 	
@@ -150,6 +175,7 @@ open class Worker(
 			queue.poll().also {
 				if (it == null) {
 					_working = false
+					_relaxed = true
 					return
 				}
 				task = it
