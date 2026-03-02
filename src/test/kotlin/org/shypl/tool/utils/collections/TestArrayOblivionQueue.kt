@@ -2,9 +2,17 @@ package org.shypl.tool.utils.collections
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class TestArrayOblivionQueue {
+	@Test
+	fun `negative capacity`() {
+		assertFailsWith<IllegalArgumentException> {
+			ArrayOblivionQueue<Int>(-1)
+		}
+	}
+	
 	@Test
 	fun `zero capacity`() {
 		val queue = ArrayOblivionQueue<Int>(0)

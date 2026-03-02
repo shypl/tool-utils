@@ -1,0 +1,133 @@
+package org.shypl.tool.utils
+
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import kotlin.concurrent.withLock
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class TestCoreUtils {
+	@Test
+	fun testCancelableAndCloseable() {
+		var firstCanceled = 0
+		var secondCanceled = 0
+		
+		val first = Cancelable { ++firstCanceled }
+		val second = Cancelable { ++secondCanceled }
+		val composite = Cancelable.composite(first, second)
+		
+		composite.cancel()
+		composite.cancel()
+		
+		assertEquals(1, firstCanceled)
+		assertEquals(1, secondCanceled)
+		
+		val mediator = MediatorCancelable()
+		mediator.assign(first)
+		mediator.cancel()
+		mediator.cancel()
+		
+		assertEquals(2, firstCanceled)
+		
+		mediator.assign(second)
+		mediator.release()
+		mediator.cancel()
+		
+		assertEquals(1, secondCanceled)
+		
+		val closeable = first.asCloseable()
+		closeable.close()
+		assertEquals(3, firstCanceled)
+		
+		Cancelable.DUMMY.cancel()
+	}
+	
+	@Test
+	fun testErrorHandlerProtectAndFullSafety() {
+		var handledMessage: String? = null
+		var handledError: Throwable? = null
+		
+		val handler = ErrorHandler { message, error ->
+			handledMessage = message
+			handledError = error
+		}
+		
+		handler.protect("boom") {
+			error("test")
+		}
+		
+		assertEquals("boom", handledMessage)
+		assertNotNull(handledError)
+		
+		val originalErr = System.err
+		val errBuffer = ByteArrayOutputStream()
+		try {
+			System.setErr(PrintStream(errBuffer))
+			
+			val explodingHandler = ErrorHandler { _, _ ->
+				error("handle failed")
+			}
+			
+			explodingHandler.handleErrorFullSafety("message", IllegalStateException("source"))
+		}
+		finally {
+			System.setErr(originalErr)
+		}
+		
+		val errText = errBuffer.toString()
+		assertTrue(errText.contains("Error on handle error after 'message'"))
+		assertTrue(errText.contains("Source cause"))
+		assertTrue(errText.contains("Handle cause"))
+	}
+	
+	@Test
+	fun testSluice() {
+		val sluice = Sluice(opened = false)
+		var passed = 0
+		
+		assertFalse(sluice.opened)
+		assertFalse(sluice.pass { ++passed })
+		assertEquals(0, passed)
+		
+		assertTrue(sluice.open())
+		assertFalse(sluice.open())
+		
+		assertTrue(sluice.pass { ++passed })
+		assertEquals(1, passed)
+		
+		sluice.passage.withLock {
+			assertTrue(sluice.opened)
+		}
+		
+		assertTrue(sluice.close())
+		assertFalse(sluice.close())
+		assertFalse(sluice.pass { ++passed })
+		assertEquals(1, passed)
+	}
+	
+	@Test
+	fun testStartableStoppableAndCloseableDummy() {
+		var started = 0
+		var stopped = 0
+		
+		val startable = Startable {
+			++started
+			Stoppable { ++stopped }
+		}
+		
+		val stoppable = startable.start()
+		stoppable.stop()
+		
+		assertEquals(1, started)
+		assertEquals(1, stopped)
+		
+		Startable.DUMMY.start().stop()
+		Stoppable.DUMMY.stop()
+		MaybeStartable.DUMMY.start().also { assertNull(it) }
+		DummyCloseable.close()
+	}
+}

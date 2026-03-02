@@ -21,38 +21,38 @@ class WorkerEventChannel<E : Any>(
 ) : ClearableEventChannel<E> {
 	
 	private val worker = Worker(assistant, errorHandler)
-	private val receiversMap = ConcurrentHashMap<KClass<out E>, Receivers>()
+	private val observersMap = ConcurrentHashMap<KClass<out E>, Observers>()
 	
 	override fun <T : E> observeEvent(type: KClass<T>, fn: (T) -> Unit): Cancelable {
-		return receiversMap.getOrPut(type, this::Receivers).add(fn)
+		return observersMap.getOrPut(type, this::Observers).add(fn)
 	}
 	
 	override fun dispatchEvent(event: E) {
 		worker.defer {
 			emerger.emerge(event::class).forEach {
-				receiversMap[it]?.dispatch(event)
+				observersMap[it]?.dispatch(event)
 			}
 		}
 	}
 	
 	override fun clear() {
 		worker.defer {
-			receiversMap.values.forEach { it.clear() }
+			observersMap.values.forEach { it.clear() }
 		}
 	}
 	
-	private inner class Receivers {
-		private val receivers = CopyOnWriteArrayList<Receiver>()
+	private inner class Observers {
+		private val observers = CopyOnWriteArrayList<Observer>()
 		
 		fun <T : Any> add(receiver: (T) -> Unit): Cancelable {
 			@Suppress("UNCHECKED_CAST")
-			val r = Receiver(receiver as (Any) -> Unit, receivers)
-			receivers.add(r)
+			val r = Observer(receiver as (Any) -> Unit, observers)
+			observers.add(r)
 			return r
 		}
 		
 		fun dispatch(event: Any) {
-			receivers.forEach {
+			observers.forEach {
 				errorHandler.protect("WorkerEventChannel run code uncaught error") {
 					it.receive(event)
 				}
@@ -60,23 +60,23 @@ class WorkerEventChannel<E : Any>(
 		}
 		
 		fun clear() {
-			receivers.forEach { it.cancel() }
+			observers.forEach { it.cancel() }
 		}
 	}
 	
-	private class Receiver(
-		@Volatile private var receiver: (Any) -> Unit,
-		@Volatile private var receivers: MutableCollection<Receiver>,
+	private class Observer(
+		@Volatile private var fn: (Any) -> Unit,
+		@Volatile private var observers: MutableCollection<Observer>,
 	) : Cancelable {
 		override fun cancel() {
-			if (receivers.remove(this)) {
-				receiver = EMPTY_FUNCTION_1
-				receivers = Collections.emptySet()
+			if (observers.remove(this)) {
+				fn = EMPTY_FUNCTION_1
+				observers = Collections.emptySet()
 			}
 		}
 		
 		fun receive(event: Any) {
-			receiver.invoke(event)
+			fn.invoke(event)
 		}
 	}
 }

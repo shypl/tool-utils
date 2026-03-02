@@ -13,6 +13,13 @@ object Randomness {
 	}
 	
 	fun ofRange(from: Int, to: Int): Int {
-		return if (from == to) from else Random.nextInt(from, to + 1)
+		require(from <= to) { "from ($from) must be less than or equal to to ($to)" }
+		if (from == to) return from
+		return if (to == Int.MAX_VALUE) {
+			Random.nextLong(from.toLong(), to.toLong() + 1L).toInt()
+		}
+		else {
+			Random.nextInt(from, to + 1)
+		}
 	}
 }

@@ -1,13 +1,14 @@
 package org.shypl.tool.utils.collections
 
-import org.shypl.tool.lang.checkCollectionIndex
 import org.shypl.tool.lang.checkIndex
 
 class ArrayQueue<E>(
-	initialCapacity: Int = 10
+	initialCapacity: Int = 10,
 ) : Queue<E>, AbstractList<E>() {
 	
-	private var capacity = initialCapacity
+	private var capacity = initialCapacity.also {
+		require(it >= 0) { "initialCapacity must not be negative: $it" }
+	}
 	private var array = arrayOfNulls<Any>(capacity)
 	private var head = 0
 	private var tail = 0

@@ -3,7 +3,6 @@ package org.shypl.tool.utils.worker
 import org.shypl.tool.lang.alsoOnTrue
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
-import kotlin.concurrent.Volatile
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine

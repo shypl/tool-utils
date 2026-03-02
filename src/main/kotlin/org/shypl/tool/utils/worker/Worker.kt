@@ -5,7 +5,6 @@ import org.shypl.tool.lang.alsoOnTrue
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
 import org.shypl.tool.utils.collections.ArrayQueue
-import kotlin.concurrent.Volatile
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine

@@ -1,7 +1,6 @@
 package org.shypl.tool.utils
 
 import java.io.Closeable
-import kotlin.concurrent.Volatile
 
 interface Cancelable {
 	fun cancel()

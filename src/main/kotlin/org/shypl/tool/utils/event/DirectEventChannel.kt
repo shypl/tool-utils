@@ -39,15 +39,6 @@ class DirectEventChannel<E : Any>(
 		}
 	}
 	
-	override fun clear() {
-		if (dispatching) {
-			defer(Deferred.Clear(this))
-		}
-		else {
-			observersMap.values.forEach { it.clear() }
-		}
-	}
-	
 	private fun defer(deferred: Deferred) {
 		var queue = deferredQueue
 		if (queue == null) {
@@ -63,6 +54,15 @@ class DirectEventChannel<E : Any>(
 			queue.clearAndEach(Deferred::execute)
 		}
 		
+	}
+	
+	override fun clear() {
+		if (dispatching) {
+			defer(Deferred.Clear(this))
+		}
+		else {
+			observersMap.values.forEach { it.clear() }
+		}
 	}
 	
 	private sealed interface Deferred {

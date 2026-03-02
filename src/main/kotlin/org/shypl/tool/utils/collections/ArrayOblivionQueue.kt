@@ -5,6 +5,10 @@ import org.shypl.tool.lang.checkIndex
 class ArrayOblivionQueue<E>(
 	private val capacity: Int
 ) : Queue<E>, AbstractList<E>() {
+	init {
+		require(capacity >= 0) { "capacity must not be negative: $capacity" }
+	}
+	
 	private val array = arrayOfNulls<Any>(capacity)
 	private var head = 0
 	private var tail = 0

@@ -28,7 +28,7 @@ open class ExecutorTemporalAssistant(
 	}
 	
 	override fun repeat(delay: Long, unit: TimeUnit, code: () -> Unit): Cancelable {
-		require(delay >= 0)
+		require(delay > 0)
 		
 		if (executor.isShutdown) return Cancelable.DUMMY
 		

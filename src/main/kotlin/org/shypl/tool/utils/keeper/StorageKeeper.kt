@@ -23,14 +23,14 @@ class StorageKeeper<I : Any, E : Any, M : E, R : M>(
 	) : this(assistant, lifetime, lifetimeUnit, errorHandler, object : Storage<I, R> {
 		override fun loadEntity(id: I) = load(id)
 		override fun saveEntity(id: I, entity: R) = save(id, entity)
-		override fun disposeEntity(id: I, entity: R) = dispose(id, entity)
+		override fun freeEntity(id: I, entity: R) = dispose(id, entity)
 	})
 	
 	override fun load(id: I) = storage.loadEntity(id)
 	
 	override fun save(id: I, entity: R) = storage.saveEntity(id, entity)
 	
-	override fun dispose(id: I, entity: R) = storage.disposeEntity(id, entity)
+	override fun free(id: I, entity: R) = storage.freeEntity(id, entity)
 	
 	override fun handleError(message: String, error: Throwable?) {
 		errorHandler.handleErrorFullSafety(message, error)

@@ -5,5 +5,5 @@ interface Storage<I : Any, R : Any> {
 	
 	fun saveEntity(id: I, entity: R)
 	
-	fun disposeEntity(id: I, entity: R)
+	fun freeEntity(id: I, entity: R)
 }

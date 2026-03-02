@@ -2,7 +2,9 @@ package org.shypl.tool.utils.collections
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class TestHashBiMap {
 	@Test
@@ -78,5 +80,32 @@ class TestHashBiMap {
 		assertEquals(3, map.getByValue("A"))
 		assertNull(map[1])
 		assertNull(map.getByValue("B"))
+	}
+	
+	@Test
+	fun testNullKeyMoveByValue() {
+		val map = HashBiMap<Int?, String?>(10)
+		
+		map[null] = "A"
+		map[1] = "A"
+		
+		assertFalse(map.containsKey(null), "Old null key must be removed after value moved")
+		assertEquals("A", map[1])
+		assertEquals(1, map.getByValue("A"))
+	}
+	
+	@Test
+	fun testNullValueMoveByValue() {
+		val map = HashBiMap<Int?, String?>(10)
+		
+		map[1] = null
+		map[2] = null
+		
+		assertFalse(map.containsKey(1), "Old key must be removed after null value moved")
+		assertTrue(map.containsKey(2))
+		assertEquals(2, map.getByValue(null))
+		
+		map.remove(2)
+		assertNull(map.getByValue(null))
 	}
 }

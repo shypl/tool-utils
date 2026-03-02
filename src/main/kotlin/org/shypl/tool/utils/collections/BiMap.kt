@@ -43,13 +43,17 @@ class HashBiMap<K, V>(initialCapacity: Int) : HashMap<K, V>(initialCapacity), Mu
 		reverse.clear()
 	}
 	
+	
 	override fun put(key: K, value: V): V? {
+		val oldValueOwnerExists = reverse.containsKey(value)
 		val oldKey = reverse.remove(value)
-		if (oldKey != null && oldKey != key) {
-			super<HashMap>.remove(oldKey)
+		if (oldValueOwnerExists && oldKey != key) {
+			@Suppress("UNCHECKED_CAST")
+			super<HashMap>.remove(oldKey as K)
 		}
+		val keyExists = super<HashMap>.containsKey(key)
 		val oldValue = super.put(key, value)
-		if (oldValue != null) {
+		if (keyExists) {
 			reverse.remove(oldValue)
 		}
 		reverse[value] = key
@@ -63,8 +67,9 @@ class HashBiMap<K, V>(initialCapacity: Int) : HashMap<K, V>(initialCapacity), Mu
 	}
 
 	override fun remove(key: K): V? {
+		val keyExists = super<HashMap>.containsKey(key)
 		val value = super<HashMap>.remove(key)
-		if (value != null) {
+		if (keyExists) {
 			reverse.remove(value)
 		}
 		return value

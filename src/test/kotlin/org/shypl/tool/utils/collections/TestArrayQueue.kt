@@ -2,8 +2,16 @@ package org.shypl.tool.utils.collections
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class TestArrayQueue {
+	@Test
+	fun `negative capacity`() {
+		assertFailsWith<IllegalArgumentException> {
+			ArrayQueue<Int>(-1)
+		}
+	}
+	
 	@Test
 	fun `queue circle`() {
 		val queue = ArrayQueue<Int>(3)
