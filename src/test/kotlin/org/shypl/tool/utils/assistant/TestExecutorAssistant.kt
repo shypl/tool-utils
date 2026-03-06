@@ -14,6 +14,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 class TestExecutorAssistant {
 	@Test
@@ -61,8 +62,8 @@ class TestExecutorAssistant {
 		val repeatLatch = CountDownLatch(2)
 		
 		try {
-			assistant.schedule(1, TimeUnit.MILLISECONDS) { scheduleLatch.countDown() }
-			val repeat = assistant.repeat(1, TimeUnit.MILLISECONDS) { repeatLatch.countDown() }
+			assistant.schedule(1.milliseconds) { scheduleLatch.countDown() }
+			val repeat = assistant.repeat(1.milliseconds) { repeatLatch.countDown() }
 			
 			assertTrue(scheduleLatch.await(1, TimeUnit.SECONDS))
 			assertTrue(repeatLatch.await(1, TimeUnit.SECONDS))
@@ -70,7 +71,7 @@ class TestExecutorAssistant {
 			repeat.cancel()
 			
 			assertFailsWith<IllegalArgumentException> {
-				assistant.schedule(-1, TimeUnit.MILLISECONDS) {}
+				assistant.schedule(-(1.milliseconds)) {}
 			}
 		}
 		finally {
@@ -85,8 +86,8 @@ class TestExecutorAssistant {
 		
 		executor.shutdownNow()
 		
-		assertSame(Cancelable.DUMMY, assistant.schedule(0, TimeUnit.MILLISECONDS) {})
-		assertSame(Cancelable.DUMMY, assistant.repeat(1, TimeUnit.MILLISECONDS) {})
+		assertSame(Cancelable.DUMMY, assistant.schedule(0.milliseconds) {})
+		assertSame(Cancelable.DUMMY, assistant.repeat(1.milliseconds) {})
 	}
 	
 	@Test

@@ -14,11 +14,11 @@ kotlin {
 
 repositories {
 	mavenCentral()
-	maven("https://nexus.capjack.ru/repository/maven")
+	maven("https://nexus.capjack.ru/repository/maven/")
 }
 
 dependencies {
-	implementation("org.shypl.tool:tool-lang:1.2.0")
+	implementation("org.shypl.tool:tool-lang:1.1.0")
 	implementation("com.fasterxml.jackson.core:jackson-annotations:2.21")
 	implementation(kotlin("reflect"))
 	testImplementation(kotlin("test"))

@@ -1,23 +1,20 @@
 package org.shypl.tool.utils.keeper
 
 import org.shypl.tool.utils.Cancelable
-import org.shypl.tool.utils.MediatorCancelable
 import org.shypl.tool.utils.assistant.TemporalAssistant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.function.BiFunction
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 	private val assistant: TemporalAssistant,
-	private val lifetime: Long,
-	private val lifetimeUnit: TimeUnit,
+	private val lifetime: Duration,
+	private val loadLimit: Duration = 10.seconds,
 ) : Keeper<I, E, M> {
 	
 	private val entities = ConcurrentHashMap<I, Entry<R>>()
-	
-	init {
-		require(lifetime > 0)
-	}
 	
 	protected abstract fun load(id: I): R
 	
@@ -28,153 +25,252 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 	protected abstract fun handleError(message: String, error: Throwable? = null)
 	
 	override fun touch(id: I): R? {
-		return entities.computeIfPresent(id, touchMapper)?.entity
-	}
-	
-	private val touchMapper = BiFunction { id: I, entry: Entry<R> ->
-		synchronized(entry) {
-			if (entry.holds == 0) scheduleFlush(id, entry)
+		val entry = entities[id] ?: return null
+		
+		if (entry.loadLatch.count == 0L) {
+			synchronized(entry) {
+				if (entry.state == EntryState.SAVING) {
+					entry.state = EntryState.READY
+				}
+				if (entry.state == EntryState.READY) {
+					tryScheduleFlush(id, entry)
+					return entry.entity
+				}
+			}
 		}
-		entry
+		
+		return null
 	}
 	
 	override fun get(id: I): R {
-		return entities.compute(id, getMapper)?.entity ?: throw RuntimeException("Fail to get entity (id: $id)")
+		return doGet(id, false)
 	}
 	
-	private val getMapper = BiFunction { id: I, entry: Entry<R>? ->
-		if (entry == null) {
-			try {
-				Entry(load(id)).also {
-					synchronized(it) {
-						scheduleFlush(id, it)
+	override fun hold(id: I): R {
+		return doGet(id, true)
+	}
+	
+	private fun doGet(id: I, hold: Boolean): R {
+		while (true) {
+			var load = false
+			var waitOn: Entry<R>? = null
+			
+			val entry = entities.compute(id) { id, prev ->
+				if (prev == null) {
+					load = true
+					Entry<R>().also {
+						if (hold) it.holds = 1
 					}
-				}
-			}
-			catch (e: Throwable) {
-				handleError("Fail to load entity (id: $id)", e)
-				null
-			}
-		}
-		else {
-			synchronized(entry) {
-				if (entry.holds == 0) scheduleFlush(id, entry)
-			}
-			entry
-		}
-	}
-	
-	final override fun hold(id: I): R {
-		return entities.compute(id, holdMapper)?.entity ?: throw RuntimeException("Fail to hold entity (id: $id)")
-	}
-	
-	private val holdMapper = BiFunction { id: I, entry: Entry<R>? ->
-		if (entry == null) {
-			try {
-				Entry(load(id)).also {
-					synchronized(it) {
-						it.holds = 1
-					}
-				}
-			}
-			catch (e: Throwable) {
-				handleError("Fail to load entity (id: $id)", e)
-				null
-			}
-		}
-		else {
-			synchronized(entry) {
-				entry.holds += 1
-				entry.flusher.cancel()
-				entry.flusher = Cancelable.DUMMY
-			}
-			entry
-		}
-	}
-	
-	final override fun release(id: I) {
-		entities.compute(id, releaseMapper)
-	}
-	
-	private val releaseMapper = BiFunction { id: I, entry: Entry<R>? ->
-		if (entry == null) {
-			handleError("Entity is not hold (id: $id)")
-		}
-		else {
-			synchronized(entry) {
-				var holds = entry.holds
-				if (holds <= 0) {
-					val message = "Excess entity releases (id: $id, holds: $holds)"
-					holds = 0
-					handleError(message)
 				}
 				else {
-					holds -= 1
-				}
-				entry.holds = holds
-				if (holds == 0) {
-					scheduleFlush(id, entry)
+					synchronized(prev) {
+						if (prev.state == EntryState.FREEING) {
+							waitOn = prev
+						}
+						else {
+							if (prev.state == EntryState.SAVING) {
+								prev.state = EntryState.READY
+							}
+							if (hold) {
+								prev.holds += 1
+								prev.flusher.cancel()
+							}
+							else {
+								tryScheduleFlush(id, prev)
+							}
+						}
+					}
+					prev
 				}
 			}
 			
+			if (entry == null) {
+				throw RuntimeException("Entry[$id] compute failed")
+			}
+			
+			if (waitOn != null) {
+				if (!awaitLatch(waitOn.freeLatch, id)) {
+					throw RuntimeException("Entry[$id] freeing timeout")
+				}
+				continue
+			}
+			
+			if (load) {
+				try {
+					entry.state = EntryState.LOADING
+					val entity = load(id)
+					
+					synchronized(entry) {
+						entry.entity = entity
+						entry.state = EntryState.READY
+						if (!hold) scheduleFlush(id, entry)
+						return entry.entity
+					}
+				}
+				catch (e: Throwable) {
+					synchronized(entry) {
+						entry.state = EntryState.ABSENT
+						entry.flusher.cancel()
+					}
+					entities.remove(id, entry)
+					entry.freeLatch.countDown()
+					throw RuntimeException("Entry[$id] load failed", e)
+				}
+				finally {
+					entry.loadLatch.countDown()
+				}
+			}
+			
+			val completed = awaitLatch(entry.loadLatch, id)
+			
+			if (!completed) {
+				throw RuntimeException("Entry[$id] load timeout")
+			}
+			
+			synchronized(entry) {
+				if (entry.state == EntryState.READY) {
+					return entry.entity
+				}
+				if (entry.state == EntryState.SAVING) {
+					entry.state = EntryState.READY
+					return entry.entity
+				}
+				if (entry.state == EntryState.FREEING) {
+					continue
+				}
+				throw RuntimeException("Entry[$id] is not exist")
+			}
 		}
-		entry
 	}
 	
-	fun flush(): Boolean {
-		entities.keys.toList().forEach {
-			entities.computeIfPresent(it, flushMapper)
-		}
-		return entities.isEmpty()
-	}
-	
-	private val flushMapper = BiFunction { id: I, entry: Entry<R> ->
-		internalFlush(id, entry)
-	}
-	
-	private fun internalFlush(id: I, entry: Entry<R>): Entry<R>? {
+	private fun awaitLatch(latch: CountDownLatch, id: I): Boolean {
 		try {
-			save(id, entry.entity)
+			return latch.await(loadLimit.inWholeNanoseconds, TimeUnit.NANOSECONDS)
+		} catch (e: InterruptedException) {
+			Thread.currentThread().interrupt()
+			throw RuntimeException("Entry[$id] waiting thread interrupted", e)
 		}
-		catch (e: Throwable) {
-			handleError("Fail to flush entity (id: $id)", e)
+	}
+	
+	private fun tryScheduleFlush(id: I, entry: Entry<R>) {
+		if (entry.holds == 0) {
+			scheduleFlush(id, entry)
 		}
-		
-		val r = synchronized(entry) {
-			if (entry.holds == 0) {
-				entry.flusher.cancel()
-				entry.flusher = Cancelable.DUMMY
-				null
-			}
-			else {
-				entry
-			}
-		}
-		
-		if (r == null) {
-			try {
-				free(id, entry.entity)
-			}
-			catch (e: Throwable) {
-				handleError("Fail to free entity (id: $id)", e)
-			}
-		}
-		return r
 	}
 	
 	private fun scheduleFlush(id: I, entry: Entry<R>) {
 		entry.flusher.cancel()
-		val flusher = MediatorCancelable()
-		entry.flusher = flusher
-		flusher.assign(assistant.schedule(lifetime, lifetimeUnit) {
-			entities.computeIfPresent(id) { _, e ->
-				if (e.flusher === flusher) internalFlush(id, e) else e
-			}
-		})
+		entry.flusher = assistant.schedule(lifetime) { doFlush(id) }
 	}
 	
-	private class Entry<E : Any>(val entity: E) {
-		@Volatile var holds = 0
-		@Volatile var flusher = Cancelable.DUMMY
+	final override fun release(id: I) {
+		var excess = false
+		val entry = entities.computeIfPresent(id) { id: I, entry: Entry<R> ->
+			synchronized(entry) {
+				if (entry.holds > 0) {
+					entry.holds -= 1
+					if (entry.holds == 0) {
+						scheduleFlush(id, entry)
+					}
+					entry
+				}
+				else {
+					excess = true
+					entry
+				}
+			}
+		}
+		if (entry == null) {
+			throw RuntimeException("Entry[$id] is not exist")
+		}
+		if (excess) {
+			throw RuntimeException("Entry[$id] excess releases")
+		}
 	}
+	
+	
+	fun flush(): Boolean {
+		entities.keys.forEach { doFlush(it) }
+		return entities.isEmpty()
+	}
+	
+	private fun doFlush(id: I) {
+		var save = false
+		
+		val entry = entities.computeIfPresent(id) { _, e ->
+			synchronized(e) {
+				if (e.holds == 0 && e.state == EntryState.READY) {
+					e.state = EntryState.SAVING
+					e.flusher.cancel()
+					save = true
+				}
+				e
+			}
+		}
+		
+		if (entry == null) return
+		
+		if (save) {
+			
+			val saved = try {
+				save(id, entry.entity)
+				true
+			}
+			catch (e: Throwable) {
+				handleError("Entry[$id] save failed", e)
+				synchronized(entry) {
+					if (entry.state == EntryState.SAVING) {
+						entry.state = EntryState.READY
+						tryScheduleFlush(id, entry)
+					}
+				}
+				false
+			}
+			
+			if (saved) {
+				var free = false
+				entities.computeIfPresent(id) { _, e ->
+					synchronized(e) {
+						if (e === entry && e.holds == 0 && e.state == EntryState.SAVING) {
+							e.state = EntryState.FREEING
+							free = true
+						}
+						e
+					}
+				}
+				
+				if (free) {
+					try {
+						free(id, entry.entity)
+					}
+					catch (e: Throwable) {
+						handleError("Entry[$id] free failed", e)
+					}
+					finally {
+						entities.remove(id, entry)
+						entry.freeLatch.countDown()
+					}
+				}
+				
+			}
+		}
+	}
+}
+
+private class Entry<E : Any>() {
+	@Volatile var state = EntryState.NEW
+	@Volatile var holds = 0
+	@Volatile var flusher = Cancelable.DUMMY
+	lateinit var entity: E
+	val loadLatch = CountDownLatch(1)
+	val freeLatch = CountDownLatch(1)
+}
+
+private enum class EntryState {
+	NEW,
+	LOADING,
+	READY,
+	SAVING,
+	FREEING,
+	ABSENT
 }

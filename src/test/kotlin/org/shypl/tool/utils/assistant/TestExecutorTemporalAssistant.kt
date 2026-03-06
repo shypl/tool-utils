@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 class TestExecutorTemporalAssistant {
 	@Test
@@ -15,7 +16,7 @@ class TestExecutorTemporalAssistant {
 		
 		try {
 			assertFailsWith<IllegalArgumentException> {
-				assistant.repeat(0, TimeUnit.MILLISECONDS) {}
+				assistant.repeat(0.milliseconds) {}
 			}
 		}
 		finally {
@@ -30,7 +31,7 @@ class TestExecutorTemporalAssistant {
 		val latch = CountDownLatch(3)
 		
 		try {
-			val cancelable = assistant.repeat(10, TimeUnit.MILLISECONDS) {
+			val cancelable = assistant.repeat(10.milliseconds) {
 				latch.countDown()
 			}
 			
