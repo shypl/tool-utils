@@ -219,11 +219,9 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 			catch (e: Throwable) {
 				handleError("Entry[$id] save failed", e)
 				synchronized(entry) {
-					if (entry.state == EntryState.SAVING) {
-						entry.state = EntryState.READY
-						entry.restore = false
-						tryScheduleFlush(id, entry)
-					}
+					entry.state = EntryState.READY
+					entry.restore = false
+					tryScheduleFlush(id, entry)
 				}
 				false
 			}
