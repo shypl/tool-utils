@@ -27,15 +27,14 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 	override fun touch(id: I): R? {
 		val entry = entities[id] ?: return null
 		
-		if (entry.loadLatch.count == 0L) {
-			synchronized(entry) {
-				if (entry.state == EntryState.SAVING) {
-					entry.state = EntryState.READY
-				}
-				if (entry.state == EntryState.READY) {
-					tryScheduleFlush(id, entry)
-					return entry.entity
-				}
+		synchronized(entry) {
+			if (entry.state == EntryState.SAVING) {
+				entry.restore = true
+				return entry.entity
+			}
+			if (entry.state == EntryState.READY) {
+				tryScheduleFlush(id, entry)
+				return entry.entity
 			}
 		}
 		
@@ -53,7 +52,7 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 	private fun doGet(id: I, hold: Boolean): R {
 		while (true) {
 			var load = false
-			var waitOn: Entry<R>? = null
+			var freeing: Entry<R>? = null
 			
 			val entry = entities.compute(id) { id, prev ->
 				if (prev == null) {
@@ -65,11 +64,11 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 				else {
 					synchronized(prev) {
 						if (prev.state == EntryState.FREEING) {
-							waitOn = prev
+							freeing = prev
 						}
 						else {
 							if (prev.state == EntryState.SAVING) {
-								prev.state = EntryState.READY
+								prev.restore = true
 							}
 							if (hold) {
 								prev.holds += 1
@@ -88,8 +87,8 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 				throw RuntimeException("Entry[$id] compute failed")
 			}
 			
-			if (waitOn != null) {
-				if (!awaitLatch(waitOn.freeLatch, id)) {
+			if (freeing != null) {
+				if (!awaitLatch(freeing.freeLatch, id)) {
 					throw RuntimeException("Entry[$id] freeing timeout")
 				}
 				continue
@@ -132,7 +131,7 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 					return entry.entity
 				}
 				if (entry.state == EntryState.SAVING) {
-					entry.state = EntryState.READY
+					entry.restore = true
 					return entry.entity
 				}
 				if (entry.state == EntryState.FREEING) {
@@ -146,7 +145,8 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 	private fun awaitLatch(latch: CountDownLatch, id: I): Boolean {
 		try {
 			return latch.await(loadLimit.inWholeNanoseconds, TimeUnit.NANOSECONDS)
-		} catch (e: InterruptedException) {
+		}
+		catch (e: InterruptedException) {
 			Thread.currentThread().interrupt()
 			throw RuntimeException("Entry[$id] waiting thread interrupted", e)
 		}
@@ -221,6 +221,7 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 				synchronized(entry) {
 					if (entry.state == EntryState.SAVING) {
 						entry.state = EntryState.READY
+						entry.restore = false
 						tryScheduleFlush(id, entry)
 					}
 				}
@@ -229,13 +230,16 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 			
 			if (saved) {
 				var free = false
-				entities.computeIfPresent(id) { _, e ->
-					synchronized(e) {
-						if (e === entry && e.holds == 0 && e.state == EntryState.SAVING) {
-							e.state = EntryState.FREEING
-							free = true
-						}
-						e
+				
+				synchronized(entry) {
+					if (entry.holds > 0 || entry.restore) {
+						entry.state = EntryState.READY
+						entry.restore = false
+						tryScheduleFlush(id, entry)
+					}
+					else {
+						entry.state = EntryState.FREEING
+						free = true
 					}
 				}
 				
@@ -248,6 +252,7 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 					}
 					finally {
 						entities.remove(id, entry)
+						entry.flusher.cancel()
 						entry.freeLatch.countDown()
 					}
 				}
@@ -258,10 +263,11 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 }
 
 private class Entry<E : Any>() {
-	@Volatile var state = EntryState.NEW
-	@Volatile var holds = 0
-	@Volatile var flusher = Cancelable.DUMMY
+	var state = EntryState.NEW
+	var holds = 0
+	var flusher = Cancelable.DUMMY
 	lateinit var entity: E
+	var restore = false
 	val loadLatch = CountDownLatch(1)
 	val freeLatch = CountDownLatch(1)
 }
