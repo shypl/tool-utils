@@ -243,7 +243,7 @@ class TestLivingWorker {
 		
 		assertTrue(resultLatch.await(1, TimeUnit.SECONDS))
 		assertTrue(error is IllegalStateException)
-		assertEquals("Worker is die", error?.message)
+		assertEquals("Worker is dead", error?.message)
 	}
 	
 	@Test
@@ -287,7 +287,7 @@ class TestLivingWorker {
 		
 		assertTrue(resultLatch.await(1, TimeUnit.SECONDS))
 		assertTrue(error is IllegalStateException, "Should fail because worker died while task was in queue")
-		assertEquals("Worker is die", error?.message)
+		assertEquals("Worker is dead", error?.message)
 	}
 	
 	@Test

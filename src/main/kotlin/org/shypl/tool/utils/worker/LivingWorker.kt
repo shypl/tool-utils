@@ -150,12 +150,12 @@ class LivingWorker(
 						}
 					}
 					else {
-						continuation.resumeWithException(IllegalStateException("Worker is die"))
+						continuation.resumeWithException(IllegalStateException("Worker is dead"))
 					}
 				}
 			}
 			else {
-				continuation.resumeWithException(IllegalStateException("Worker is die"))
+				continuation.resumeWithException(IllegalStateException("Worker is dead"))
 			}
 		}
 	}

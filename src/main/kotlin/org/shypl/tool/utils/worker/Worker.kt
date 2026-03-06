@@ -20,6 +20,7 @@ open class Worker(
 	@Volatile private var workingThread: Long = -1
 	@Volatile private var _working = false
 	@Volatile private var _relaxed = true
+	private var taskRunning = false
 	private var holds = 0
 	
 	val working: Boolean
@@ -78,7 +79,7 @@ open class Worker(
 			}
 			
 			if (holds > 0) {
-				if (--holds > 0) {
+				if (--holds > 0 || taskRunning) {
 					return
 				}
 			}
@@ -152,10 +153,12 @@ open class Worker(
 	private fun work(task: () -> Unit) {
 		synchronized(lock) {
 			holds = 1
+			taskRunning = true
 			assignWorkingThread()
 		}
 		runTask(task)
 		synchronized(lock) {
+			taskRunning = false
 			if (holds > 1) {
 				errorHandler.handleErrorFullSafety("Worker unreleased capture on task completion")
 			}
