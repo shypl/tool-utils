@@ -17,6 +17,7 @@ open class Worker(
 	private val queue = ArrayQueue<() -> Unit>()
 	private val nextTaskFn = ::nextTask
 	
+	private var errorHandling = false
 	@Volatile private var workingThread: Long = -1
 	@Volatile private var _working = false
 	@Volatile private var _relaxed = true
@@ -92,7 +93,8 @@ open class Worker(
 		scheduleNextTask()
 	}
 	
-	inline fun runTask(task: () -> Unit) {
+	@PublishedApi
+	internal inline fun runTask(task: () -> Unit) {
 		try {
 			task()
 		}
@@ -102,7 +104,16 @@ open class Worker(
 	}
 	
 	fun catchRunTaskError(error: Throwable) {
+		synchronized(lock) {
+			if (errorHandling) {
+				throw IllegalStateException("Worker run task uncaught error already handled", error)
+			}
+			errorHandling = true
+		}
 		errorHandler.handleErrorFullSafety("Worker run task uncaught error", error)
+		synchronized(lock) {
+			errorHandling = false
+		}
 	}
 	
 	inline fun withCapture(action: () -> Unit): Boolean {
