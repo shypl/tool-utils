@@ -33,6 +33,16 @@ open class Worker(
 	val relaxed: Boolean
 		get() = _relaxed
 	
+	private fun startWork() {
+		_working = true
+//		ownLogger.trace { "[${hashCode()}] Start work on thread ${defineCurrentThread()}" }
+	}
+	
+	private fun endWork() {
+		_working = false
+//		ownLogger.trace { "[${hashCode()}] End work on thread ${defineCurrentThread()}" }
+	}
+	
 	fun execute(task: () -> Unit) {
 		synchronized(lock) {
 			if (_working) {
@@ -40,7 +50,7 @@ open class Worker(
 				queue.add(task)
 				return
 			}
-			_working = true
+			startWork()
 		}
 		work(task)
 	}
@@ -52,7 +62,7 @@ open class Worker(
 			if (_working) {
 				return
 			}
-			_working = true
+			startWork()
 		}
 		scheduleNextTask()
 	}
@@ -64,9 +74,10 @@ open class Worker(
 					holds++
 					return true
 				}
+//				ownLogger.trace { "[${hashCode()}] Capture failed on thread $workingThread != ${defineCurrentThread()}" }
 				return false
 			}
-			_working = true
+			startWork()
 			holds = 1
 			assignWorkingThread()
 		}
@@ -188,7 +199,7 @@ open class Worker(
 		synchronized(lock) {
 			queue.poll().also {
 				if (it == null) {
-					_working = false
+					endWork()
 					_relaxed = true
 					return
 				}
@@ -205,9 +216,11 @@ open class Worker(
 	
 	private fun assignWorkingThread() {
 		workingThread = defineCurrentThread()
+//		ownLogger.trace { "[${hashCode()}] Assign working thread $workingThread" }
 	}
 	
 	private fun loseWorkingThread() {
+//		ownLogger.trace { "[${hashCode()}] Lose working thread $workingThread" }
 		workingThread = -1
 	}
 }

@@ -119,16 +119,14 @@ class TestCoreUtils {
 			Stoppable { ++stopped }
 		}
 		
-		val stoppable = startable.start()
-		stoppable.stop()
+		startable.start()?.stop()
 		
 		assertEquals(1, started)
 		assertEquals(1, stopped)
 		
-		Startable.DUMMY.start().stop()
+		Startable.DUMMY.start().also { assertNull(it) }
 		Stoppable.DUMMY.stop()
-		MaybeStartable.DUMMY.start().also { assertNull(it) }
-		DummyCloseable.close()
+		Closeable_DUMMY.close()
 	}
 	@Test
 	fun testFutureAsCancelable() {

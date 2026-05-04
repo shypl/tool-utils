@@ -1,20 +1,11 @@
 package org.shypl.tool.utils
 
-import java.io.Closeable
-
-interface Cancelable {
+fun interface Cancelable {
 	fun cancel()
 	
 	companion object {
-		val DUMMY = object : Cancelable {
-			override fun cancel() {}
-		}
-		
-		inline operator fun invoke(crossinline block: () -> Unit): Cancelable {
-			return object : Cancelable {
-				override fun cancel() = block.invoke()
-			}
-		}
+		@JvmStatic
+		val DUMMY = Cancelable { }
 		
 		fun composite(vararg targets: Cancelable): Cancelable {
 			return CompositeCancelable(targets.toList())
@@ -26,16 +17,21 @@ class MediatorCancelable(
 	@Volatile private var target: Cancelable? = null,
 ) : Cancelable {
 	override fun cancel() {
-		target?.cancel()
-		this.release()
+		release()?.cancel()
 	}
 	
 	fun assign(target: Cancelable) {
-		this.target = target
+		synchronized(this) {
+			this.target = target
+		}
 	}
 	
-	fun release() {
-		target = null
+	fun release(): Cancelable? {
+		synchronized(this) {
+			val t = target
+			target = null
+			return t
+		}
 	}
 }
 
@@ -49,5 +45,38 @@ class CompositeCancelable(targets: Collection<Cancelable>) : Cancelable {
 }
 
 fun Cancelable.asCloseable(): Closeable {
-	return Closeable { this.cancel() }
+	return CancelableInterrupter.AsCloseable(this)
+}
+
+fun Cancelable.asStoppable(): Stoppable {
+	return CancelableInterrupter.AsStoppable(this)
+}
+
+private abstract class CancelableInterrupter(target: Cancelable) {
+	
+	@Volatile
+	private var target: Cancelable? = target
+	
+	protected fun interrupt() {
+		synchronized(this) {
+			val t = target
+			if (t != null) {
+				target = null
+				t
+			}
+			else null
+		}?.cancel()
+	}
+	
+	class AsCloseable(target: Cancelable) : CancelableInterrupter(target), Closeable {
+		override fun close() {
+			this.interrupt()
+		}
+	}
+	
+	class AsStoppable(target: Cancelable) : CancelableInterrupter(target), Stoppable {
+		override fun stop() {
+			this.interrupt()
+		}
+	}
 }

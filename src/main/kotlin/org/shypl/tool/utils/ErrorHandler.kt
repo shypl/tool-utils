@@ -26,3 +26,20 @@ inline fun ErrorHandler.protect(message: String, code: () -> Unit) {
 	}
 }
 
+inline fun protect(code: () -> Unit, fail: (Throwable) -> Unit) {
+	try {
+		code()
+	}
+	catch (e: Throwable) {
+		try {
+			fail(e)
+		}
+		catch (n: Throwable) {
+			System.err.println(
+				"Nested error\n"
+					+ "> Source cause:\n" + e.stackTraceToString().prependIndent(" ") + "\n"
+					+ "> Handle cause:\n" + n.stackTraceToString().prependIndent(" ") + "\n"
+			)
+		}
+	}
+}
