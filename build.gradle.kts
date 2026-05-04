@@ -1,9 +1,8 @@
 plugins {
-	kotlin("jvm") version "2.3.10"
+	kotlin("jvm") version "2.3.21"
 	id("java-library")
 	id("maven-publish")
 	id("nebula.release") version "19.0.10"
-	jacoco
 }
 
 group = "org.shypl.tool"
@@ -14,11 +13,13 @@ kotlin {
 
 repositories {
 	mavenCentral()
+	mavenLocal()
 	maven("https://nexus.capjack.ru/repository/maven/")
 }
 
 dependencies {
-	implementation("org.shypl.tool:tool-lang:1.1.0")
+	implementation("org.shypl.tool:tool-lang:2.0.0-SNAPSHOT")
+	implementation("org.shypl.tool:tool-logging:2.0.0-SNAPSHOT")
 	implementation("com.fasterxml.jackson.core:jackson-annotations:2.21")
 	implementation(kotlin("reflect"))
 	testImplementation(kotlin("test"))
@@ -26,22 +27,6 @@ dependencies {
 
 java {
 	withSourcesJar()
-}
-
-jacoco {
-	toolVersion = "0.8.14"
-}
-
-tasks.test {
-	finalizedBy(tasks.jacocoTestReport)
-}
-
-tasks.jacocoTestReport {
-	dependsOn(tasks.test)
-	reports {
-		xml.required = true
-		html.required = true
-	}
 }
 
 publishing {
