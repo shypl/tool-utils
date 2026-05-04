@@ -1,0 +1,82 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Build & test
+
+Gradle wrapper, Kotlin/JVM toolchain 21. All commands are run from the repo root.
+
+- Full build: `./gradlew build`
+- Tests: `./gradlew test`
+- Single test class: `./gradlew test --tests "org.shypl.tool.utils.TestCoreUtils"`
+- Single test method: `./gradlew test --tests "org.shypl.tool.utils.TestCoreUtils.testSluice"`
+- Local snapshot publish: `./gradlew publishToMavenLocal -Prelease.scope=patch -Prelease.stage=SNAPSHOT`
+- Release (nebula.release): `./gradlew final -Prelease.scope=<patch|minor|major>` — `tasks.release` is wired to `finalizedBy(tasks.publish)`. Remote publishing requires `-Pshypl.maven.url=...`, `-Pshypl.maven.username=...`, `-Pshypl.maven.password=...`. Don't run release tasks unless explicitly asked.
+
+Sister snapshot artifacts `org.shypl.tool:tool-lang` and `org.shypl.tool:tool-logging` are pulled from `nexus.capjack.ru` or `mavenLocal`; if a build fails on missing `org.shypl.tool.lang.*` symbols, those snapshots are out of sync.
+
+## Architecture
+
+This is a small Kotlin/JVM utility library. Layers build on each other strictly bottom-up — changes near the bottom propagate widely.
+
+### Lifecycle primitives (`org.shypl.tool.utils`)
+
+`Cancelable`, `Closeable` (typealiased to `java.io.Closeable`), and `Stoppable` are three interchangeable single-method lifecycle interfaces. Each ships with:
+
+- `DUMMY` no-op singleton
+- `Composite*` (fan-out, clears the list after firing — fires once)
+- `Mediator*` (single mutable target; `assign`/`release`/`cancel` form a one-shot trigger)
+- Cross-conversions: `asCloseable()`, `asCancelable()`, `asStoppable()` — the wrappers are one-shot and synchronized so the underlying call fires at most once.
+
+`FutureInterrupter` (`Future.ext.kt`) bridges `java.util.concurrent.Future` to both `Cancelable` and `Closeable` with the same one-shot semantics. `ExecutorService.shutdownGracefully(timeout)` is the canonical shutdown helper (graceful → `shutdownNow` → propagate interrupt).
+
+`ErrorHandler` is the project's universal failure sink. Always prefer `handleErrorFullSafety` / `protect { … }` over raw try/catch — these guarantee the handler itself can't throw past you, and they print a structured fallback to `System.err` if it does.
+
+### Async execution model
+
+The async stack is intentionally three-layered. Understand each layer's contract before touching it:
+
+1. **`Assistant`** (`assistant/Assistant.kt`) — minimal async runner. Its `execute(code)` **must not** invoke `code` synchronously on the calling thread; doing so will stack-overflow `Worker`. `ExecutorAssistant`/`ExecutorTemporalAssistant`/`ExecutorClockAssistant` adapt a `(Scheduled)ExecutorService` and wrap every task in a `CodeSafetyRunner` that funnels exceptions through the configured `ErrorHandler`.
+2. **`Worker`** (`worker/Worker.kt`) — single-task-at-a-time serializer riding on an `Assistant`. Tracks the currently-executing OS thread (`workingThread`) so that callers already inside a worker task can opt for inline execution:
+   - `execute(task)` — run now if idle, else queue
+   - `defer(task)` — always queue
+   - `access { … }` — run inline if currently on the worker thread, otherwise no-op
+   - `accessOrExecute` / `accessOrDefer` — the typical "reentrant or queue" pattern
+   - `capture()` / `release()` — manual nested ownership; must be balanced. `withCapture { … }` is the safe form. Excess `release()` calls are reported via `ErrorHandler` rather than throwing.
+   - `suspendExecute { … }` — coroutine bridge.
+3. **`LivingWorker`** extends `Worker` with an `alive` flag and `*OnLive` variants of every method that short-circuit once `die()` has been called. `die()` self-defers if the caller isn't on the worker thread.
+
+### Events (`event/`)
+
+`EventChannel<E> = EventDispatcher<E> + EventDealer<E>`. Two implementations:
+
+- `DirectEventChannel` — **not thread-safe**, intended for single-threaded contexts (typically called from inside a `Worker`). Re-entrant `dispatchEvent` / `clear` / observer cancellation calls during dispatch are queued onto a deferred list and replayed after the outer dispatch frame unwinds.
+- `WorkerEventChannel` — thread-safe; routes every dispatch through an internal `Worker`.
+
+`EventEmerger` controls dispatch-by-type behavior: `Shallow` fires only on the exact event class, `Deep(rootType)` walks superclasses up to (and including) `rootType` so handlers registered for a base class also fire.
+
+### Keeper (`keeper/`)
+
+`AbstractKeeper` / `StorageKeeper` implement an entity cache with a `NEW → LOADING → READY → SAVING → FREEING → ABSENT` state machine and idle-timeout flushing via a `TemporalAssistant.schedule(lifetime)` task per entry. Public API:
+
+- `hold(id)` / `release(id)` — refcounted pin; flush is suspended while `holds > 0`
+- `get(id)` — load if absent, schedule flush
+- `touch(id)` — non-loading variant; returns `null` for absent / loading entries
+
+Subclasses provide `load` / `save` / `free` / `handleError`. `StorageKeeper` adapts a `Storage<I, R>` (or three lambdas) into those hooks. Hold/release imbalance throws — the API is strict, on purpose.
+
+### Other building blocks
+
+- `pool/` — `ObjectPool<T>` with `ArrayObjectPool` (bounded `ArrayBlockingQueue`-backed) and the `pool.use { … }` extension. `ObjectAllocator` defines produce/clear/dispose hooks.
+- `collections/` — `ArrayQueue` (resizable circular buffer used by `Worker`), `KeyedSet` / `MutableKeyedSet` (set keyed by an extractor function), `ArrayOblivionQueue`, `BiMap`, `PrimitiveArrayList`, `ProgressiveValue`.
+- `Sluice` — `ReentrantReadWriteLock`-backed gate. Many threads `pass { … }` concurrently while open; `open()` / `close()` are exclusive transitions.
+
+## Testing notes
+
+`kotlin("test")` (JUnit Platform). Tests live under `src/test/kotlin` mirroring main packages. Concurrency tests (e.g. `TestSluiceConcurrent.kt`) exist alongside unit tests — keep them `@Test`-runnable from a single `./gradlew test` without external services.
+
+## Conventions
+
+- Tab indentation, 4-space tab width (visible in every source file).
+- Public concurrency utilities are usually annotated `@Volatile` on flags and `synchronized(lock)` for transitions; preserve both when extending.
+- Errors that happen "below" a callback (during cancel / release / dispatch) are routed through `ErrorHandler.handleErrorFullSafety` rather than thrown — keep this discipline; throwing from those paths can corrupt state in `Worker`/`Keeper`.
