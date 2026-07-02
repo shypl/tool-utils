@@ -199,7 +199,7 @@ abstract class AbstractKeeper<I : Any, E : Any, M : E, R : M>(
 		
 		val entry = entities.computeIfPresent(id) { _, e ->
 			synchronized(e) {
-				if (e.holds == 0 && e.state == EntryState.READY) {
+				if (e.state == EntryState.READY) {
 					e.state = EntryState.SAVING
 					e.flusher.cancel()
 					save = true
