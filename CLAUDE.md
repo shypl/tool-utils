@@ -67,7 +67,11 @@ Subclasses provide `load` / `save` / `free` / `handleError`. `StorageKeeper` ada
 
 ### Other building blocks
 
-- `pool/` — `ObjectPool<T>` with `ArrayObjectPool` (bounded `ArrayBlockingQueue`-backed) and the `pool.use { … }` extension. `ObjectAllocator` defines produce/clear/dispose hooks.
+- `pool/` — `ObjectPool<T>` (`Closeable`) with `ArrayObjectPool` and the `pool.use { … }` extension. `ObjectAllocator` defines produce/clear/dispose hooks.
+  - `ArrayObjectPool` is a lock-free, allocation-free Vyukov MPMC ring plus a `size` counter that reserves a slot *before* `clearInstance`, so overflowing / closed-pool instances are disposed without clearing. Capacity `0` disables pooling. `poll`/`offer` may spuriously report empty/full under contention — harmless (produce / dispose), don't "fix" it with spinning.
+  - `tracking = true` (debug/tests only) keeps an identity map of taken instances with `take` stack traces: double / foreign `back`/`discard` throw without touching the instance; `outstanding` / `outstandingTraces()` expose leaks. Concurrency tests run with tracking on.
+  - Errors are never routed to `ErrorHandler` here (deliberately): they propagate, but the instance is always disposed and secondary failures are attached via `addSuppressed`. `use` calls `discard` instead of `back` when `code` throws.
+  - `pool.use { }` (element lease) vs `kotlin.io.use` (closes the pool): ours wins only when imported / in the same package.
 - `collections/` — `ArrayQueue` (resizable circular buffer used by `Worker`), `KeyedSet` / `MutableKeyedSet` (set keyed by an extractor function), `ArrayOblivionQueue`, `BiMap`, `PrimitiveArrayList`, `ProgressiveValue`.
   - `KeyedSet` membership (`contains` / `remove` / `retainAll`) is by key only, while `equals` / `hashCode` compare elements; `add` and the builders replace an element with the same key (last wins). Factories use the internal `Map*KeyedSet.trusted(...)` to skip the key validation done by the public constructors.
   - `HashBiMap` is composed of two `HashMap`s; all views (`entries` / `keys` / `values`) keep the reverse index in sync, `entry.setValue` writes through the key (throws if the value belongs to another key or the entry was removed), and `replaceAll` is atomic.
