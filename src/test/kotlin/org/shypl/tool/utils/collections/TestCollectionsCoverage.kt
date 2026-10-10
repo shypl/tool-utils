@@ -54,7 +54,7 @@ class TestCollectionsCoverage {
 		booleanList.set(0, true)
 		assertTrue(booleanList.contains(true))
 		
-		assertEquals(1.0, list.getSourceArray<DoubleArray>()[0])
+		assertEquals(1.0, list.sourceArray[0])
 	}
 	
 	@Test

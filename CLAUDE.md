@@ -69,6 +69,8 @@ Subclasses provide `load` / `save` / `free` / `handleError`. `StorageKeeper` ada
 
 - `pool/` — `ObjectPool<T>` with `ArrayObjectPool` (bounded `ArrayBlockingQueue`-backed) and the `pool.use { … }` extension. `ObjectAllocator` defines produce/clear/dispose hooks.
 - `collections/` — `ArrayQueue` (resizable circular buffer used by `Worker`), `KeyedSet` / `MutableKeyedSet` (set keyed by an extractor function), `ArrayOblivionQueue`, `BiMap`, `PrimitiveArrayList`, `ProgressiveValue`.
+  - `KeyedSet` membership (`contains` / `remove` / `retainAll`) is by key only, while `equals` / `hashCode` compare elements; `add` and the builders replace an element with the same key (last wins). Factories use the internal `Map*KeyedSet.trusted(...)` to skip the key validation done by the public constructors.
+  - `HashBiMap` is composed of two `HashMap`s; all views (`entries` / `keys` / `values`) keep the reverse index in sync, `entry.setValue` writes through the key (throws if the value belongs to another key or the entry was removed), and `replaceAll` is atomic.
 - `Sluice` — `ReentrantReadWriteLock`-backed gate. Many threads `pass { … }` concurrently while open; `open()` / `close()` are exclusive transitions.
 
 ## Testing notes

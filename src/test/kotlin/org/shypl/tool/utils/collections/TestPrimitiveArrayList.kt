@@ -1,6 +1,7 @@
 package org.shypl.tool.utils.collections
 
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -17,7 +18,7 @@ class TestPrimitiveArrayList {
 		assertEquals(true, list.set(0, false))
 		assertEquals(false, list[0])
 		assertEquals(2, list.iterator().asSequence().count())
-		assertEquals(false, list.getSourceArray<BooleanArray>()[0])
+		assertEquals(false, list.sourceArray[0])
 		assertFailsWith<IndexOutOfBoundsException> { list[3] }
 	}
 	
@@ -32,7 +33,7 @@ class TestPrimitiveArrayList {
 		assertEquals(1, list.set(0, 3))
 		assertEquals(3, list[0])
 		assertEquals(2, list.iterator().asSequence().count())
-		assertEquals(3, list.getSourceArray<ByteArray>()[0])
+		assertEquals(3, list.sourceArray[0])
 		assertFailsWith<IndexOutOfBoundsException> { list[3] }
 	}
 	
@@ -47,7 +48,7 @@ class TestPrimitiveArrayList {
 		assertEquals(1.0, list.set(0, 3.0))
 		assertEquals(3.0, list[0])
 		assertEquals(2, list.iterator().asSequence().count())
-		assertEquals(3.0, list.getSourceArray<DoubleArray>()[0])
+		assertEquals(3.0, list.sourceArray[0])
 		assertFailsWith<IndexOutOfBoundsException> { list[3] }
 	}
 	
@@ -62,7 +63,7 @@ class TestPrimitiveArrayList {
 		assertEquals(1, list.set(0, 3))
 		assertEquals(3, list[0])
 		assertEquals(2, list.iterator().asSequence().count())
-		assertEquals(3, list.getSourceArray<IntArray>()[0])
+		assertEquals(3, list.sourceArray[0])
 		assertFailsWith<IndexOutOfBoundsException> { list[3] }
 	}
 	
@@ -77,7 +78,7 @@ class TestPrimitiveArrayList {
 		assertEquals(1, list.set(0, 3))
 		assertEquals(3, list[0])
 		assertEquals(2, list.iterator().asSequence().count())
-		assertEquals(3, list.getSourceArray<LongArray>()[0])
+		assertEquals(3, list.sourceArray[0])
 		assertFailsWith<IndexOutOfBoundsException> { list[3] }
 	}
 	@Test
@@ -87,5 +88,17 @@ class TestPrimitiveArrayList {
 		assertEquals(5, DoubleArrayList(5).size)
 		assertEquals(5, IntArrayList(5).size)
 		assertEquals(5, LongArrayList(5).size)
+	}
+	
+	@Test
+	fun testDoubleArrayListNaNAndSignedZero() {
+		val list = DoubleArrayList(doubleArrayOf(Double.NaN, -0.0, Double.NaN))
+		
+		assertTrue(list.contains(Double.NaN))
+		assertEquals(0, list.indexOf(Double.NaN))
+		assertEquals(2, list.lastIndexOf(Double.NaN))
+		assertTrue(list.contains(-0.0))
+		assertFalse(list.contains(0.0))
+		assertEquals(-1, list.indexOf(0.0))
 	}
 }

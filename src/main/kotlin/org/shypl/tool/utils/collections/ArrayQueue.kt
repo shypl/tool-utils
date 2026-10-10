@@ -2,7 +2,7 @@ package org.shypl.tool.utils.collections
 
 import org.shypl.tool.lang.checkIndex
 
-class ArrayQueue<E>(
+class ArrayQueue<E: Any>(
 	initialCapacity: Int = 10,
 ) : Queue<E>, AbstractList<E>() {
 	
@@ -59,10 +59,16 @@ class ArrayQueue<E>(
 	
 	
 	private fun ensureArrayCapacity(min: Int) {
+		if (min < 0) {
+			throw OutOfMemoryError("Required array size too large")
+		}
 		if (min > capacity) {
 			var newCapacity = capacity + capacity.shr(1)
-			if (newCapacity < min) {
+			if (newCapacity < min) { // also handles overflow
 				newCapacity = min
+			}
+			if (newCapacity > MAX_ARRAY_SIZE) {
+				newCapacity = if (min > MAX_ARRAY_SIZE) Int.MAX_VALUE else MAX_ARRAY_SIZE
 			}
 			val newArray = arrayOfNulls<Any>(newCapacity)
 			if (head < tail) {
@@ -77,8 +83,10 @@ class ArrayQueue<E>(
 			head = 0
 			tail = _size
 		}
-		else if (min < 0) {
-			throw RuntimeException("Out of memory")
-		}
+	}
+	
+	private companion object {
+		// Some VMs reserve header words in an array
+		const val MAX_ARRAY_SIZE = Int.MAX_VALUE - 8
 	}
 }

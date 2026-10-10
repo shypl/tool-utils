@@ -36,4 +36,17 @@ class TestMapProgressiveValue {
 		assertEquals(20, value.elements[1].first)
 		assertEquals(30, value.elements[2].first)
 	}
+	
+	@Test
+	fun testBinarySearchBounds() {
+		val single = MapProgressiveValue(mapOf(10 to "A"))
+		assertEquals("A", single[0])
+		assertEquals("A", single[10])
+		assertEquals("A", single[20])
+		
+		val value = MapProgressiveValue((1..100).associate { it * 10 to it })
+		for (p in 0..1100) {
+			assertEquals((p / 10).coerceIn(1, 100), value[p], "progress $p")
+		}
+	}
 }

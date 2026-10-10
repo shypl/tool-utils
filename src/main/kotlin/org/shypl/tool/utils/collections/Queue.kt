@@ -1,6 +1,6 @@
 package org.shypl.tool.utils.collections
 
-interface Queue<E> : List<E> {
+interface Queue<E : Any> : List<E> {
 	fun add(element: E): Boolean
 	
 	fun poll(): E?

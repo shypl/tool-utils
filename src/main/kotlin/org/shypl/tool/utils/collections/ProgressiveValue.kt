@@ -3,6 +3,10 @@ package org.shypl.tool.utils.collections
 interface ProgressiveValue<P: Comparable<P>, V : Any> {
 	val elements: List<Pair<P, V>>
 	
+	/**
+	 * Returns the value of the greatest threshold not exceeding [progress],
+	 * or the value of the first threshold if [progress] is below all of them.
+	 */
 	operator fun get(progress: P): V
 	
 	companion object {
@@ -21,14 +25,11 @@ class MapProgressiveValue<P: Comparable<P>, V : Any>(map: Map<P, V>) : Progressi
 	}
 	
 	override fun get(progress: P): V {
-		var last = elements.first().second
-		
-		for (p in elements) {
-			if (p.first == progress) return p.second
-			if (p.first > progress) return last
-			last = p.second
+		val index = elements.binarySearchBy(progress) { it.first }
+		return when {
+			index >= 0  -> elements[index].second
+			index == -1 -> elements.first().second
+			else        -> elements[-index - 2].second
 		}
-		
-		return last
 	}
 }

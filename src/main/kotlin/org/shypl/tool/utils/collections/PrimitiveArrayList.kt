@@ -5,11 +5,12 @@ import org.shypl.tool.lang.checkIndex
 
 interface PrimitiveArrayList<E> : List<E> {
 	operator fun set(index: Int, element: E): E
-	
-	fun <T> getSourceArray(): T
 }
 
 abstract class AbstractPrimitiveArrayList<E, A>(protected val array: A) : AbstractList<E>(), PrimitiveArrayList<E>, RandomAccess {
+	val sourceArray: A
+		get() = array
+	
 	override fun get(index: Int): E {
 		checkIndex(index)
 		return get0(index)
@@ -25,11 +26,6 @@ abstract class AbstractPrimitiveArrayList<E, A>(protected val array: A) : Abstra
 	protected abstract fun get0(index: Int): E
 	
 	protected abstract fun set0(index: Int, element: E)
-	
-	override fun <T> getSourceArray(): T {
-		@Suppress("UNCHECKED_CAST")
-		return array as T
-	}
 }
 
 open class BooleanArrayList(array: BooleanArray) : AbstractPrimitiveArrayList<Boolean, BooleanArray>(array) {
@@ -101,15 +97,15 @@ open class DoubleArrayList(array: DoubleArray) : AbstractPrimitiveArrayList<Doub
 		get() = array.size
 	
 	override fun contains(element: Double): Boolean {
-		return array.any { it == element }
+		return array.any { it.equals(element) }
 	}
 	
 	override fun indexOf(element: Double): Int {
-		return array.indexOfFirst { it == element }
+		return array.indexOfFirst { it.equals(element) }
 	}
 	
 	override fun lastIndexOf(element: Double): Int {
-		return array.indexOfLast { it == element }
+		return array.indexOfLast { it.equals(element) }
 	}
 	
 	override fun iterator(): Iterator<Double> {

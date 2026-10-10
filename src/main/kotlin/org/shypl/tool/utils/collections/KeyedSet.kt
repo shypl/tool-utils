@@ -1,14 +1,29 @@
 package org.shypl.tool.utils.collections
 
+import java.util.Collections
+
+/**
+ * Set of elements identified by a key extracted from each element.
+ *
+ * Membership (`contains`, `containsAll`, and `remove` / `retainAll` in [MutableKeyedSet]) is determined by the key only.
+ * `equals` / `hashCode` compare elements, as required by the [Set] contract.
+ */
 interface KeyedSet<K : Any, out E : Any> : Set<E> {
 	val keys: Set<K>
-	
+
 	operator fun get(key: K): E?
-	
+
 	fun containsKey(key: K): Boolean
 }
 
 interface MutableKeyedSet<K : Any, E : Any> : MutableCollection<E>, KeyedSet<K, E> {
+	/**
+	 * Adds [element], replacing an existing element with the same key.
+	 *
+	 * @return `true` if the set has changed: the key was absent or the replaced element is not equal to [element]
+	 */
+	override fun add(element: E): Boolean
+
 	fun removeKey(key: K): E?
 }
 
@@ -22,28 +37,34 @@ inline fun <K : Any, E : Any> MutableKeyedSet<K, E>.getOrAdd(key: K, element: (K
 	return e
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> Collection<E>.toKeySet(keyer: (E) -> K): KeyedSet<K, E> {
-	return MapKeyedSet(keyer, HashMap<K, E>(size).addElements(keyer, this))
+	return MapKeyedSet.trusted(keyer, HashMap<K, E>(size).addElements(keyer, this))
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> Collection<E>.toMutableKeySet(keyer: (E) -> K): MutableKeyedSet<K, E> {
-	return MapMutableKeyedSet(keyer, HashMap<K, E>(size).addElements(keyer, this))
+	return MapMutableKeyedSet.trusted(keyer, HashMap<K, E>(size).addElements(keyer, this))
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> Iterable<E>.toKeySet(keyer: (E) -> K): KeyedSet<K, E> {
-	return MapKeyedSet(keyer, HashMap<K, E>().addElements(keyer, this))
+	return MapKeyedSet.trusted(keyer, HashMap<K, E>().addElements(keyer, this))
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> Iterable<E>.toMutableKeySet(keyer: (E) -> K): MutableKeyedSet<K, E> {
-	return MapMutableKeyedSet(keyer, HashMap<K, E>().addElements(keyer, this))
+	return MapMutableKeyedSet.trusted(keyer, HashMap<K, E>().addElements(keyer, this))
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> Array<E>.toKeySet(keyer: (E) -> K): KeyedSet<K, E> {
-	return MapKeyedSet(keyer, HashMap<K, E>(size).addElements(keyer, this))
+	return MapKeyedSet.trusted(keyer, HashMap<K, E>(size).addElements(keyer, this))
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> Array<E>.toMutableKeySet(keyer: (E) -> K): MutableKeyedSet<K, E> {
-	return MapMutableKeyedSet(keyer, HashMap<K, E>(size).addElements(keyer, this))
+	return MapMutableKeyedSet.trusted(keyer, HashMap<K, E>(size).addElements(keyer, this))
 }
 
 
@@ -57,16 +78,18 @@ fun <K : Any, E : Any> keyedSetOf(@Suppress("UNUSED_PARAMETER") keyer: (E) -> K)
 	return emptyKeyedSet()
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> keyedSetOf(keyer: (E) -> K, vararg elements: E): KeyedSet<K, E> {
-	return MapKeyedSet(keyer, elementsToHashMap(keyer, elements))
+	return MapKeyedSet.trusted(keyer, elementsToHashMap(keyer, elements))
 }
 
 fun <K : Any, E : Any> mutableKeyedSetOf(keyer: (E) -> K): MutableKeyedSet<K, E> {
-	return MapMutableKeyedSet(keyer, HashMap())
+	return MapMutableKeyedSet.trusted(keyer, HashMap())
 }
 
+/** If several elements have the same key, the last one is kept. */
 fun <K : Any, E : Any> mutableKeyedSetOf(keyer: (E) -> K, vararg elements: E): MutableKeyedSet<K, E> {
-	return MapMutableKeyedSet(keyer, elementsToHashMap(keyer, elements))
+	return MapMutableKeyedSet.trusted(keyer, elementsToHashMap(keyer, elements))
 }
 
 private fun <K : Any, E : Any> elementsToHashMap(keyer: (E) -> K, elements: Array<out E>): HashMap<K, E> {
@@ -80,35 +103,48 @@ private fun <K : Any, E : Any> MutableMap<K, E>.addElements(keyer: (E) -> K, ele
 
 
 
+/** If several mapped elements have the same key, the last one is kept. */
 fun <K : Any, E : Any, R: Any> Collection<E>.mapKeySet(keyer: (R) -> K, mapper: (E) -> R): KeyedSet<K, R> {
-	return MapKeyedSet(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
+	return MapKeyedSet.trusted(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
 }
 
+/** If several mapped elements have the same key, the last one is kept. */
 fun <K : Any, E : Any, R: Any> Collection<E>.mapMutableKeySet(keyer: (R) -> K, mapper: (E) -> R): MutableKeyedSet<K, R> {
-	return MapMutableKeyedSet(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
+	return MapMutableKeyedSet.trusted(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
 }
 
 
+/** If several mapped elements have the same key, the last one is kept. */
 fun <K : Any, E : Any, R: Any> Iterable<E>.mapKeySet(keyer: (R) -> K, mapper: (E) -> R): KeyedSet<K, R> {
-	return MapKeyedSet(keyer, HashMap<K, R>().addElements(keyer, map(mapper)))
+	return MapKeyedSet.trusted(keyer, HashMap<K, R>().addElements(keyer, map(mapper)))
 }
 
+/** If several mapped elements have the same key, the last one is kept. */
 fun <K : Any, E : Any, R: Any> Iterable<E>.mapMutableKeySet(keyer: (R) -> K, mapper: (E) -> R): MutableKeyedSet<K, R> {
-	return MapMutableKeyedSet(keyer, HashMap<K, R>().addElements(keyer, map(mapper)))
+	return MapMutableKeyedSet.trusted(keyer, HashMap<K, R>().addElements(keyer, map(mapper)))
 }
 
 
+/** If several mapped elements have the same key, the last one is kept. */
 fun <K : Any, E : Any, R: Any> Array<E>.mapKeySet(keyer: (R) -> K, mapper: (E) -> R): KeyedSet<K, R> {
-	return MapKeyedSet(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
+	return MapKeyedSet.trusted(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
 }
 
+/** If several mapped elements have the same key, the last one is kept. */
 fun <K : Any, E : Any, R: Any> Array<E>.mapMutableKeySet(keyer: (R) -> K, mapper: (E) -> R): MutableKeyedSet<K, R> {
-	return MapMutableKeyedSet(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
+	return MapMutableKeyedSet.trusted(keyer, HashMap<K, R>(size).addElements(keyer, map(mapper)))
 }
 
 
 private fun <K : Any, E : Any> MutableMap<K, E>.addElements(keyer: (E) -> K, elements: Array<E>): MutableMap<K, E> {
 	elements.forEach { set(keyer(it), it) }
+	return this
+}
+
+private fun <K : Any, E : Any, M : Map<K, E>> M.checkKeys(keyer: (E) -> K): M {
+	forEach { (key, element) ->
+		require(keyer(element) == key) { "Key $key does not match the key of element $element" }
+	}
 	return this
 }
 
@@ -121,6 +157,9 @@ private object EmptyKeyedSet : KeyedSet<Any, Any> {
 	override fun contains(element: Any): Boolean = false
 	override fun containsAll(elements: Collection<Any>): Boolean = elements.isEmpty()
 	override fun iterator(): Iterator<Any> = emptyList<Any>().iterator()
+	override fun equals(other: Any?): Boolean = other is Set<*> && other.isEmpty()
+	override fun hashCode(): Int = 0
+	override fun toString(): String = "[]"
 }
 
 
@@ -128,105 +167,129 @@ abstract class AbstractKeyedSet<K : Any, E : Any>(protected val keyer: (E) -> K)
 	override fun contains(element: E): Boolean {
 		return containsKey(keyer(element))
 	}
+
+	override fun containsAll(elements: Collection<E>): Boolean {
+		return elements.all { contains(it) }
+	}
+
+	override fun equals(other: Any?): Boolean {
+		if (other === this) return true
+		if (other !is Set<*> || other.size != size) return false
+		// Compare elements, not keys, to stay consistent with hashCode
+		return if (other is KeyedSet<*, *>) other.toHashSet().containsAll(this) else other.containsAll(this)
+	}
+
+	override fun hashCode(): Int {
+		return sumOf { it.hashCode() }
+	}
+
+	override fun toString(): String {
+		return joinToString(", ", "[", "]")
+	}
 }
 
 abstract class AbstractMapKeyedSet<K : Any, E : Any, M : Map<K, E>>(keyer: (E) -> K, protected val map: M) : AbstractKeyedSet<K, E>(keyer) {
-	override fun contains(element: E): Boolean {
-		val key = keyer(element)
-		return map[key] == element
-	}
-
 	override val size: Int
 		get() = map.size
-	
+
 	override val keys: Set<K>
 		get() = map.keys
-	
+
 	override fun containsKey(key: K): Boolean {
 		return map.containsKey(key)
 	}
-	
-	override fun containsAll(elements: Collection<E>): Boolean {
-		return map.values.containsAll(elements)
-	}
-	
+
 	override fun isEmpty(): Boolean {
 		return map.isEmpty()
 	}
-	
+
 	override fun iterator(): Iterator<E> {
 		return map.values.iterator()
 	}
-	
+
 	override fun get(key: K): E? {
 		return map[key]
 	}
 }
 
 
-open class MapKeyedSet<K : Any, E : Any>(keyer: (E) -> K, map: Map<K, E>) : AbstractMapKeyedSet<K, E, Map<K, E>>(keyer, map)
+// The private constructor has swapped parameters to differ from the public validating one
+open class MapKeyedSet<K : Any, E : Any> private constructor(
+	map: Map<K, E>,
+	keyer: (E) -> K
+) : AbstractMapKeyedSet<K, E, Map<K, E>>(keyer, map) {
 
-open class MapMutableKeyedSet<K : Any, E : Any>(keyer: (E) -> K, map: MutableMap<K, E>) : AbstractMapKeyedSet<K, E, MutableMap<K, E>>(keyer, map), MutableKeyedSet<K, E> {
-	override val size: Int
-		get() = map.size
-	
-	override fun containsKey(key: K): Boolean {
-		return map.containsKey(key)
+	/**
+	 * Creates a set backed by [map], not a copy of it: [map] must not be modified afterward.
+	 *
+	 * @throws IllegalArgumentException if some key of [map] does not match the [keyer] result for its element
+	 */
+	constructor(keyer: (E) -> K, map: Map<K, E>) : this(map.checkKeys(keyer), keyer)
+
+	internal companion object {
+		/** Skips key validation, for maps built by this file's factories. */
+		@JvmSynthetic
+		fun <K : Any, E : Any> trusted(keyer: (E) -> K, map: Map<K, E>): MapKeyedSet<K, E> = MapKeyedSet(map, keyer)
 	}
-	
+
+	override val keys: Set<K> = Collections.unmodifiableSet(map.keys)
+
+	private val elements: Collection<E> = Collections.unmodifiableCollection(map.values)
+
+	override fun iterator(): Iterator<E> {
+		return elements.iterator()
+	}
+}
+
+// The private constructor has swapped parameters to differ from the public validating one
+open class MapMutableKeyedSet<K : Any, E : Any> private constructor(
+	map: MutableMap<K, E>,
+	keyer: (E) -> K
+) : AbstractMapKeyedSet<K, E, MutableMap<K, E>>(keyer, map), MutableKeyedSet<K, E> {
+
+	/**
+	 * Creates a set backed by [map], not a copy of it: changes made through the set are written to [map],
+	 * and [map] must not be modified directly afterward.
+	 *
+	 * @throws IllegalArgumentException if some key of [map] does not match the [keyer] result for its element
+	 */
+	constructor(keyer: (E) -> K, map: MutableMap<K, E>) : this(map.checkKeys(keyer), keyer)
+
+	internal companion object {
+		/** Skips key validation, for maps built by this file's factories. */
+		@JvmSynthetic
+		fun <K : Any, E : Any> trusted(keyer: (E) -> K, map: MutableMap<K, E>): MapMutableKeyedSet<K, E> = MapMutableKeyedSet(map, keyer)
+	}
+
 	override fun removeKey(key: K): E? {
 		return map.remove(key)
 	}
-	
-	override fun containsAll(elements: Collection<E>): Boolean {
-		return map.values.containsAll(elements)
-	}
-	
-	override fun isEmpty(): Boolean {
-		return map.isEmpty()
-	}
-	
+
 	override fun addAll(elements: Collection<E>): Boolean {
 		return elements.fold(false) { m, e -> add(e) || m }
 	}
-	
+
 	override fun clear() {
 		map.clear()
 	}
-	
+
 	override fun iterator(): MutableIterator<E> {
 		return map.values.iterator()
 	}
-	
+
 	override fun removeAll(elements: Collection<E>): Boolean {
 		return elements.fold(false) { m, e -> remove(e) || m }
 	}
-	
+
 	override fun retainAll(elements: Collection<E>): Boolean {
-		var m = false
-		val iterator = iterator()
-		while (iterator.hasNext()) {
-			val e = iterator.next()
-			if (!elements.contains(e)) {
-				iterator.remove()
-				m = true
-			}
-		}
-		return m
+		return map.keys.retainAll(elements.mapTo(HashSet(elements.size)) { keyer(it) })
 	}
-	
+
 	override fun add(element: E): Boolean {
-		val key = keyer(element)
-		val prev = map.put(key, element)
-		return prev == null || prev != element
+		return map.put(keyer(element), element) != element
 	}
-	
+
 	override fun remove(element: E): Boolean {
-		val key = keyer(element)
-		return map.remove(key, element)
-	}
-	
-	override fun get(key: K): E? {
-		return map[key]
+		return map.remove(keyer(element)) != null
 	}
 }
