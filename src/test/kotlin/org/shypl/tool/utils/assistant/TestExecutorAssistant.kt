@@ -1,10 +1,6 @@
 package org.shypl.tool.utils.assistant
 
 import org.shypl.tool.utils.Cancelable
-import java.time.Clock
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -14,7 +10,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 
 class TestExecutorAssistant {
 	@Test
@@ -92,14 +91,17 @@ class TestExecutorAssistant {
 	
 	@Test
 	fun testClockAssistantSchedule() {
-		val clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC)
+		val now = Instant.parse("2026-01-01T00:00:00Z")
+		val clock = object : Clock {
+			override fun now() = now
+		}
 		val executor = Executors.newSingleThreadScheduledExecutor()
 		val assistant = ExecutorClockAssistant(clock, executor) { _, _ -> }
 		val latch = CountDownLatch(2)
 		
 		try {
-			assistant.schedule(LocalDateTime.now(clock).minusDays(1)) { latch.countDown() }
-			assistant.schedule(LocalDateTime.now(clock).plusNanos(1_000_000)) { latch.countDown() }
+			assistant.schedule(now - 1.days) { latch.countDown() }
+			assistant.schedule(now + 1.milliseconds) { latch.countDown() }
 			
 			assertTrue(latch.await(1, TimeUnit.SECONDS))
 			assertSame(clock, assistant.clock)
