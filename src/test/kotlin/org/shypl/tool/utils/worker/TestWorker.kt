@@ -15,6 +15,7 @@ import kotlin.test.assertTrue
 class TestWorker {
 
 	private class MockAssistant : Assistant {
+		override val stopped = false
 		val tasks = Collections.synchronizedList(mutableListOf<() -> Unit>())
 
 		override fun execute(code: () -> Unit) {
@@ -118,6 +119,7 @@ class TestWorker {
 	fun testConcurrentExecution() {
 		// Use a real assistant (simple one)
 		val assistant = object : Assistant {
+			override val stopped = false
 			override fun execute(code: () -> Unit) {
 				Thread { code() }.start()
 			}

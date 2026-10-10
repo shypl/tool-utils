@@ -17,11 +17,17 @@ fun interface ErrorHandler {
 	}
 }
 
+/**
+ * Runs [code], routing any error it throws to [handleErrorFullSafety].
+ *
+ * An [InterruptedException] restores the interrupt status of the current thread, so the interruption is not lost.
+ */
 inline fun ErrorHandler.protect(message: String, code: () -> Unit) {
 	try {
 		code()
 	}
 	catch (e: Throwable) {
+		if (e is InterruptedException) Thread.currentThread().interrupt()
 		handleErrorFullSafety(message, e)
 	}
 }

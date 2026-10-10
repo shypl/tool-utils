@@ -7,6 +7,10 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
+/**
+ * The delay until a point is computed once by [clock] at scheduling time and then counted by the [executor],
+ * so later [clock] changes do not affect already scheduled code.
+ */
 class ExecutorClockAssistant(
 	override val clock: Clock,
 	executor: ScheduledExecutorService,

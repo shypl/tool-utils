@@ -3,9 +3,10 @@ package org.shypl.tool.utils.assistant
 import org.shypl.tool.utils.Cancelable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
@@ -41,21 +42,22 @@ class TestExecutorAssistant {
 	fun testExecuteAndChargeWhenShutdown() {
 		val executor = Executors.newSingleThreadExecutor()
 		val assistant = ExecutorAssistant(executor) { _, _ -> }
-		var executed = false
+		val executed = AtomicBoolean()
 		
-		executor.shutdownNow()
+		assertFalse(assistant.stopped)
+		executor.shutdown()
+		assertTrue(assistant.stopped)
 		
-		assistant.execute { executed = true }
-		val cancelable = assistant.charge { executed = true }
+		assistant.execute { executed.set(true) }
+		assertSame(Cancelable.DUMMY, assistant.charge { executed.set(true) })
 		
-		assertSame(Cancelable.DUMMY, cancelable)
-		Thread.sleep(50)
-		assertFalse(executed)
+		assertTrue(executor.awaitTermination(1, TimeUnit.SECONDS))
+		assertFalse(executed.get())
 	}
 	
 	@Test
 	fun testTemporalSchedulingBranches() {
-		val executor = Executors.newSingleThreadScheduledExecutor()
+		val executor = ScheduledThreadPoolExecutor(1)
 		val assistant = ExecutorTemporalAssistant(executor) { _, _ -> }
 		val scheduleLatch = CountDownLatch(1)
 		val repeatLatch = CountDownLatch(2)
@@ -80,10 +82,12 @@ class TestExecutorAssistant {
 	
 	@Test
 	fun testTemporalWhenShutdown() {
-		val executor = Executors.newSingleThreadScheduledExecutor()
+		val executor = ScheduledThreadPoolExecutor(1)
 		val assistant = ExecutorTemporalAssistant(executor) { _, _ -> }
 		
+		assertFalse(assistant.stopped)
 		executor.shutdownNow()
+		assertTrue(assistant.stopped)
 		
 		assertSame(Cancelable.DUMMY, assistant.schedule(0.milliseconds) {})
 		assertSame(Cancelable.DUMMY, assistant.repeat(1.milliseconds) {})
@@ -95,7 +99,7 @@ class TestExecutorAssistant {
 		val clock = object : Clock {
 			override fun now() = now
 		}
-		val executor = Executors.newSingleThreadScheduledExecutor()
+		val executor = ScheduledThreadPoolExecutor(1)
 		val assistant = ExecutorClockAssistant(clock, executor) { _, _ -> }
 		val latch = CountDownLatch(2)
 		
@@ -109,19 +113,5 @@ class TestExecutorAssistant {
 		finally {
 			executor.shutdownNow()
 		}
-	}
-	@Test
-	fun testShutdown() {
-		val executor = Executors.newSingleThreadExecutor()
-		val assistant = ExecutorAssistant(executor) { _, _ -> }
-		executor.shutdown()
-		
-		var executed = false
-		assistant.execute { executed = true }
-		assertFalse(executed)
-		
-		val cancelable = assistant.charge { executed = true }
-		assertEquals(Cancelable.DUMMY, cancelable)
-		assertFalse(executed)
 	}
 }

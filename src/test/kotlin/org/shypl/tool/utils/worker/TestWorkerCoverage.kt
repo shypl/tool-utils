@@ -18,6 +18,7 @@ import kotlin.test.assertTrue
 class TestWorkerCoverage {
 
     private class MockAssistant : Assistant {
+        override val stopped = false
         val tasks = mutableListOf<() -> Unit>()
         override fun execute(code: () -> Unit) {
             tasks.add(code)

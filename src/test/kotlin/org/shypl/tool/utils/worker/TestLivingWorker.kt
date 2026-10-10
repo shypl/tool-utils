@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
 class TestLivingWorker {
 	
 	private class MockAssistant : Assistant {
+		override val stopped = false
 		val tasks = Collections.synchronizedList(mutableListOf<() -> Unit>())
 		
 		override fun execute(code: () -> Unit) {
@@ -136,6 +137,7 @@ class TestLivingWorker {
 	fun testConcurrentExecuteOnLive() {
 		val pool = Executors.newFixedThreadPool(10)
 		val assistant = object : Assistant {
+			override val stopped = false
 			override fun execute(code: () -> Unit) {
 				pool.execute(code)
 			}
@@ -190,6 +192,7 @@ class TestLivingWorker {
 	fun testSuspendExecuteOnLive() {
 		val pool = Executors.newSingleThreadExecutor()
 		val assistant = object : Assistant {
+			override val stopped = false
 			override fun execute(code: () -> Unit) {
 				pool.execute(code)
 			}
@@ -294,6 +297,7 @@ class TestLivingWorker {
 	fun testConcurrentCaptureOnLive() {
 		val pool = Executors.newFixedThreadPool(10)
 		val assistant = object : Assistant {
+			override val stopped = false
 			override fun execute(code: () -> Unit) {
 				pool.execute(code)
 			}

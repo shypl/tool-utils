@@ -2,6 +2,8 @@ package org.shypl.tool.utils
 
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.withLock
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +11,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class TestCoreUtils {
 	@Test
@@ -172,5 +176,40 @@ class TestCoreUtils {
 			error("fail")
 		}
 		assertTrue(handled)
+	}
+	
+	@Test
+	fun testErrorHandlerProtectRestoresInterrupt() {
+		var handled: Throwable? = null
+		val handler = ErrorHandler { _, e -> handled = e }
+		
+		handler.protect("interrupted") {
+			throw InterruptedException()
+		}
+		
+		assertTrue(Thread.interrupted())
+		assertTrue(handled is InterruptedException)
+	}
+	
+	@Test
+	fun testShutdownGracefullyReportsDroppedTasks() {
+		val executor = ScheduledThreadPoolExecutor(1)
+		val messages = mutableListOf<String>()
+		
+		executor.schedule({}, 1, TimeUnit.HOURS)
+		
+		assertTrue(executor.shutdownGracefully(10.milliseconds) { m, _ -> messages.add(m) })
+		assertEquals(listOf("Executor shutdown dropped 1 accepted tasks"), messages)
+	}
+	
+	@Test
+	fun testShutdownGracefullyWithoutDroppedTasks() {
+		val executor = ScheduledThreadPoolExecutor(1)
+		val messages = mutableListOf<String>()
+		
+		executor.execute {}
+		
+		assertTrue(executor.shutdownGracefully(1.seconds) { m, _ -> messages.add(m) })
+		assertTrue(messages.isEmpty())
 	}
 }

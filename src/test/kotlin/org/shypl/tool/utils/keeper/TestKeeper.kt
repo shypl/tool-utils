@@ -30,6 +30,7 @@ class TestKeeper {
 	class TestEntity(val id: Int, var data: String = "init")
 	
 	class ManualAssistant : TemporalAssistant {
+		override val stopped = false
 		val tasks: BlockingQueue<Task> = LinkedBlockingQueue()
 		
 		class Task(val code: () -> Unit) : Cancelable {
@@ -663,6 +664,7 @@ class TestKeeper {
 		// Специальный ассистент, который немедленно выполняет запланированные задачи.
 		// Это позволит doFlush завершиться до того, как t2 проснется.
 		val immediateAssistant = object : TemporalAssistant {
+			override val stopped = false
 			override fun schedule(delay: Duration, code: () -> Unit): Cancelable {
 				code()
 				return Cancelable.DUMMY
