@@ -1,5 +1,5 @@
 plugins {
-	kotlin("jvm") version "2.3.21"
+	kotlin("jvm") version "2.4.21"
 	id("java-library")
 	id("maven-publish")
 	id("nebula.release") version "19.0.10"
@@ -8,7 +8,7 @@ plugins {
 group = "org.shypl.tool"
 
 kotlin {
-	jvmToolchain(21)
+	jvmToolchain(25)
 }
 
 repositories {
@@ -33,14 +33,20 @@ publishing {
 	publications.create<MavenPublication>("Library") {
 		from(components["java"])
 	}
-	if (project.hasProperty("shypl.maven.url")) {
-		repositories.maven(project.property("shypl.maven.url") as String).credentials {
-			username = project.property("shypl.maven.username") as String
-			password = project.property("shypl.maven.password") as String
+	val shyplMavenUrl = providers.gradleProperty("shyplMavenUrl")
+	if (shyplMavenUrl.isPresent) {
+		repositories.maven {
+			name = "shyplMaven"
+			url = uri(shyplMavenUrl.get())
+			credentials(PasswordCredentials::class)
 		}
 	}
 }
 
 tasks.release {
-	finalizedBy(tasks.publish)
+	dependsOn(tasks.publish)
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+	mustRunAfter(tasks.build, tasks.named("prepare"))
 }
