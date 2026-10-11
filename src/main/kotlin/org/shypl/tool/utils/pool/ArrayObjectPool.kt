@@ -1,6 +1,6 @@
 package org.shypl.tool.utils.pool
 
-import java.util.IdentityHashMap
+import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicLongArray
@@ -18,34 +18,34 @@ import java.util.concurrent.atomic.AtomicReferenceArray
 open class ArrayObjectPool<T : Any>(
 	private val capacity: Int,
 	allocator: ObjectAllocator<T>,
-	tracking: Boolean = false
+	tracking: Boolean = false,
 ) : AbstractObjectPool<T>(allocator) {
-
+	
 	init {
 		require(capacity >= 0) { "Capacity must not be negative: $capacity" }
 	}
-
+	
 	private val buffer = AtomicReferenceArray<T?>(capacity)
 	private val sequences = AtomicLongArray(capacity).also { for (i in 0 until capacity) it.set(i, i.toLong()) }
 	private val enqueuePosition = AtomicLong()
 	private val dequeuePosition = AtomicLong()
-
+	
 	// Stored instances plus slots reserved by `back` calls in progress; never exceeds capacity
 	private val size = AtomicInteger()
-
+	
 	@Volatile
 	private var closed = false
-
+	
 	// Taken instances with the stack traces of their `take`; null if tracking is disabled
 	private val taken: IdentityHashMap<T, Throwable>? = if (tracking) IdentityHashMap() else null
-
+	
 	/**
 	 * Number of taken instances that are not returned yet.
 	 * @throws IllegalStateException if tracking is disabled
 	 */
 	val outstanding: Int
 		get() = trackedInstances().let { synchronized(it) { it.size } }
-
+	
 	/**
 	 * Stack traces of [take] calls whose instances are not returned yet.
 	 * @throws IllegalStateException if tracking is disabled
@@ -53,7 +53,7 @@ open class ArrayObjectPool<T : Any>(
 	fun outstandingTraces(): List<Throwable> {
 		return trackedInstances().let { synchronized(it) { it.values.toList() } }
 	}
-
+	
 	override fun take(): T {
 		check(!closed) { "Pool is closed" }
 		val instance = poll() ?: produceInstance()
@@ -62,17 +62,17 @@ open class ArrayObjectPool<T : Any>(
 		}
 		return instance
 	}
-
+	
 	override fun back(instance: T) {
 		if (taken != null) {
 			untrack(taken, instance)
 		}
-
+		
 		if (closed || !reserve()) {
 			disposeInstance(instance)
 			return
 		}
-
+		
 		try {
 			clearInstance(instance)
 		}
@@ -81,20 +81,20 @@ open class ArrayObjectPool<T : Any>(
 			disposeInstance(instance, e)
 			throw e
 		}
-
+		
 		if (!offer(instance)) {
 			// The ring slot is still being released by a concurrent take
 			size.decrementAndGet()
 			disposeInstance(instance)
 			return
 		}
-
+		
 		// close() may have drained the ring before the offer
 		if (closed) {
 			clear()
 		}
 	}
-
+	
 	override fun clear() {
 		var error: Throwable? = null
 		while (true) {
@@ -110,36 +110,36 @@ open class ArrayObjectPool<T : Any>(
 			throw error
 		}
 	}
-
+	
 	override fun discard(instance: T) {
 		if (taken != null) {
 			untrack(taken, instance)
 		}
 		super.discard(instance)
 	}
-
+	
 	override fun close() {
 		closed = true
 		clear()
 	}
-
+	
 	private fun trackedInstances(): IdentityHashMap<T, Throwable> {
 		return checkNotNull(taken) { "Tracking is disabled" }
 	}
-
+	
 	private fun track(taken: IdentityHashMap<T, Throwable>, instance: T) {
 		val trace = Throwable("Instance taken by thread ${Thread.currentThread().name}")
 		synchronized(taken) {
 			taken.put(instance, trace)
 		}
 	}
-
+	
 	private fun untrack(taken: IdentityHashMap<T, Throwable>, instance: T) {
 		synchronized(taken) {
 			checkNotNull(taken.remove(instance)) { "Instance is not taken from this pool or already returned" }
 		}
 	}
-
+	
 	private fun reserve(): Boolean {
 		while (true) {
 			val s = size.get()
@@ -147,7 +147,7 @@ open class ArrayObjectPool<T : Any>(
 			if (size.compareAndSet(s, s + 1)) return true
 		}
 	}
-
+	
 	private fun offer(instance: T): Boolean {
 		var position = enqueuePosition.get()
 		while (true) {
@@ -169,10 +169,10 @@ open class ArrayObjectPool<T : Any>(
 			}
 		}
 	}
-
+	
 	private fun poll(): T? {
 		if (capacity == 0) return null
-
+		
 		var position = dequeuePosition.get()
 		while (true) {
 			val index = (position % capacity).toInt()

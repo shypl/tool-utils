@@ -1,6 +1,6 @@
 package org.shypl.tool.utils.collections
 
-interface ProgressiveValue<P: Comparable<P>, V : Any> {
+interface ProgressiveValue<P : Comparable<P>, V : Any> {
 	val elements: List<Pair<P, V>>
 	
 	/**
@@ -10,13 +10,13 @@ interface ProgressiveValue<P: Comparable<P>, V : Any> {
 	operator fun get(progress: P): V
 	
 	companion object {
-		fun <K: Comparable<K>, V : Any> fromMap(map: Map<K, V>): ProgressiveValue<K, V> {
+		fun <K : Comparable<K>, V : Any> fromMap(map: Map<K, V>): ProgressiveValue<K, V> {
 			return MapProgressiveValue(map)
 		}
 	}
 }
 
-class MapProgressiveValue<P: Comparable<P>, V : Any>(map: Map<P, V>) : ProgressiveValue<P, V> {
+class MapProgressiveValue<P : Comparable<P>, V : Any>(map: Map<P, V>) : ProgressiveValue<P, V> {
 	
 	override val elements = map.toList().sortedBy { it.first }
 	

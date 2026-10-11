@@ -2,8 +2,8 @@ package org.shypl.tool.utils.collections
 
 import org.shypl.tool.lang.checkIndex
 
-class ArrayQueue<E: Any>(
-	initialCapacity: Int = 10,
+class ArrayQueue<E : Any>(
+	initialCapacity: Int = 10
 ) : Queue<E>, AbstractList<E>() {
 	
 	private var capacity = initialCapacity.also {

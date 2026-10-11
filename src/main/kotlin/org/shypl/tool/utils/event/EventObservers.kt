@@ -20,13 +20,13 @@ internal class EventObservers<E : Any>(
 	private val manyObserversPerType: Boolean,
 ) {
 	private val map = HashMap<KClass<*>, MutableCollection<Observer>>()
-
+	
 	fun add(observer: Observer) {
 		if (observer.fn != null) {
 			map.getOrPut(observer.type) { if (manyObserversPerType) LinkedHashSet() else ArrayList() }.add(observer)
 		}
 	}
-
+	
 	fun remove(observer: Observer) {
 		observer.fn = null
 		val observers = map[observer.type] ?: return
@@ -34,12 +34,12 @@ internal class EventObservers<E : Any>(
 			map.remove(observer.type)
 		}
 	}
-
+	
 	fun clear() {
 		map.values.forEach { observers -> observers.forEach { it.fn = null } }
 		map.clear()
 	}
-
+	
 	/**
 	 * Errors of the emerger and of the observers are reported to the error handler, a fatal one is rethrown.
 	 */
@@ -57,7 +57,7 @@ internal class EventObservers<E : Any>(
 			}
 		}
 	}
-
+	
 	/**
 	 * The [fn] is released when the observer is removed, so a held canceled observer does not retain it.
 	 */

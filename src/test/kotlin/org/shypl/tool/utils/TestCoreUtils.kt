@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.withLock
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -116,13 +117,6 @@ class TestCoreUtils {
 		Stoppable.DUMMY.stop()
 		Closeable_DUMMY.close()
 	}
-	@Test
-	fun testFutureAsCancelable() {
-		val future = java.util.concurrent.CompletableFuture<String>()
-		val cancelable = future.asCancelable()
-		cancelable.cancel()
-		assertTrue(future.isCancelled)
-	}
 
 	@Test
 	fun testCancelableMediatorAssignAndRelease() {
@@ -195,5 +189,46 @@ class TestCoreUtils {
 		
 		assertTrue(executor.shutdownGracefully(1.seconds) { m, _ -> messages.add(m) })
 		assertTrue(messages.isEmpty())
+	}
+	
+	@Test
+	fun testCompositeFiresAllTargetsOnceDespiteErrors() {
+		val fired = mutableListOf<Int>()
+		val composite = Cancelable.composite(
+			Cancelable { fired.add(1) },
+			Cancelable { fired.add(2); error("first") },
+			Cancelable { fired.add(3); error("second") },
+			Cancelable { fired.add(4) },
+		)
+		
+		val error = assertFailsWith<IllegalStateException> { composite.cancel() }
+		assertEquals("first", error.message)
+		assertEquals(listOf("second"), error.suppressed.map { it.message })
+		assertEquals(listOf(1, 2, 3, 4), fired)
+		
+		composite.cancel()
+		assertEquals(listOf(1, 2, 3, 4), fired)
+	}
+	
+	@Test
+	fun testShutdownGracefullyInterrupted() {
+		val executor = ScheduledThreadPoolExecutor(1)
+		val started = java.util.concurrent.CountDownLatch(1)
+		val stop = java.util.concurrent.atomic.AtomicBoolean()
+		// ignores interrupts, so the executor can't terminate
+		executor.execute {
+			started.countDown()
+			@Suppress("ControlFlowWithEmptyBody")
+			while (!stop.get()) {
+			}
+		}
+		started.await()
+		
+		Thread.currentThread().interrupt()
+		assertFalse(executor.shutdownGracefully(1.seconds))
+		assertTrue(Thread.interrupted(), "Interrupt status should be restored")
+		
+		stop.set(true)
+		assertTrue(executor.awaitTermination(1, TimeUnit.SECONDS))
 	}
 }

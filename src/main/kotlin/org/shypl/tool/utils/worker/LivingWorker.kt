@@ -1,9 +1,9 @@
 package org.shypl.tool.utils.worker
 
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.shypl.tool.lang.alsoOnTrue
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resumeWithException
 
 /**

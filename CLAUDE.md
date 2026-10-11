@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Build & test
 
-Gradle wrapper, Kotlin/JVM toolchain 21. All commands are run from the repo root.
+Gradle wrapper, Kotlin/JVM toolchain 25. All commands are run from the repo root.
 
 - Full build: `./gradlew build`
 - Tests: `./gradlew test`
@@ -24,11 +24,11 @@ This is a small Kotlin/JVM utility library. Layers build on each other strictly 
 `Cancelable`, `Closeable` (typealiased to `java.io.Closeable`), and `Stoppable` are three interchangeable single-method lifecycle interfaces. Each ships with:
 
 - `DUMMY` no-op singleton
-- `Composite*` (fan-out, clears the list after firing — fires once)
+- `Composite*` (fan-out, fires once: the list is taken under a lock; every target fires even if some throw — the first error is rethrown, the rest suppressed)
 - `Mediator*` (single mutable target; `assign`/`release`/`cancel` form a one-shot trigger)
 - Cross-conversions: `asCloseable()`, `asCancelable()`, `asStoppable()` — the wrappers are one-shot and synchronized so the underlying call fires at most once.
 
-`FutureInterrupter` (`Future.ext.kt`) bridges `java.util.concurrent.Future` to both `Cancelable` and `Closeable` with the same one-shot semantics. `ExecutorService.shutdownGracefully(timeout[, errorHandler])` is the canonical shutdown helper (graceful → `shutdownNow` → propagate interrupt; with an `ErrorHandler` it reports how many accepted tasks `shutdownNow` dropped). After `shutdown()` a `ScheduledThreadPoolExecutor` still waits for delayed tasks (e.g. `Keeper` flushes) but cancels periodic ones; `shutdownNow()` drops pending code silently.
+`ExecutorService.shutdownGracefully(timeout[, errorHandler])` is the canonical shutdown helper (graceful → `shutdownNow` → propagate interrupt, an interrupted wait returns `isTerminated`; with an `ErrorHandler` it reports how many accepted tasks `shutdownNow` dropped). After `shutdown()` a `ScheduledThreadPoolExecutor` still waits for delayed tasks (e.g. `Keeper` flushes) but cancels periodic ones; `shutdownNow()` drops pending code silently.
 
 `ErrorHandler` (`ErrorHandler.kt`) is the project's universal failure sink. Always prefer `handleErrorFullSafety` / `protect({ message }) { … }` / `handleCaughtError` (inside your own `catch`) over raw reporting — the handler itself can't throw past you (its failure goes to the logger, `System.err` if that fails). `protect` / `handleCaughtError` restore the interrupt flag on `InterruptedException` and rethrow a fatal error (`Throwable.fatal`: `VirtualMachineError` except `StackOverflowError`) after reporting it once per thread (a thread-local mark, so the layers it is rethrown through — `EventObservers`, `Worker`, nested `access`, `CodeSafetyRunner` — don't report it again). `protect`'s message is a lambda, built only on error.
 
@@ -62,13 +62,22 @@ Observer and emerger errors go to `ErrorHandler` via `ErrorHandler.protect` (fat
 
 ### Keeper (`keeper/`)
 
-`AbstractKeeper` / `StorageKeeper` implement an entity cache with a `NEW → LOADING → READY → SAVING → FREEING → ABSENT` state machine and idle-timeout flushing via a `TemporalAssistant.schedule(lifetime)` task per entry. Public API:
+`AbstractKeeper` / `StorageKeeper` implement an entity cache with a `LOADING → READY → SAVING → FREEING` (or `LOADING → ABSENT` on load failure) state machine per entry and idle-timeout flushing via a `TemporalAssistant.schedule(lifetime)` task. Public API:
 
-- `hold(id)` / `release(id)` — refcounted pin; flush is suspended while `holds > 0`
-- `get(id)` — load if absent, schedule flush
-- `touch(id)` — non-loading variant; returns `null` for absent / loading entries
+- `hold(id)` / `release(id)` — refcounted pin; a held entity is never flushed by the timer (`flush()` / `save()` save it concurrently with the holder, but never free it)
+- `get(id)` — load if absent, postpone flush; the entity is not pinned, so changes must go through `hold` / `capture`
+- `touch(id)` / `touchHold(id)` — non-loading variants; `null` for absent / loading / freeing entries (`touchCapture` uses `touchHold`, so it never loads)
+- `flush()` (save all, free unheld, `true` if empty), `save()` (save all, keep loaded), `forEach*` (only `READY`/`SAVING` entries)
 
-Subclasses provide `load` / `save` / `free` / `handleError`. `StorageKeeper` adapts a `Storage<I, R>` (or three lambdas) into those hooks. Hold/release imbalance throws — the API is strict, on purpose.
+Invariants worth keeping:
+- Every flush task carries the entry's `flushGen`; any access/hold/save bumps it, so a task that already started before its `cancel` does nothing (the task is bound to the entry object, not just the id).
+- Any access during `SAVING` (including `release`) sets `restore`, so the entry returns to `READY` instead of being freed with unsaved changes.
+- Waiters for a load register their hold only after the load ends (a timeout can't leak `holds`) and re-check the same entry, so a failed load is thrown to them with its cause instead of being repeated.
+- The map is touched only via `computeIfAbsent` (creating the entry) and `remove`; the assistant, `cancel` and `ErrorHandler` are never called under the entry lock or a map bin lock. An entry leaves the map only in `FREEING` / `ABSENT`.
+- Recursive access to the same id from its own `loadEntity` / `freeEntity` throws instead of waiting `loadLimit` for itself.
+- A refused flush (`AssistantTask.scheduled == false`, e.g. stopped assistant) is reported to the `ErrorHandler`; the entity stays until the next access or `flush()`.
+
+Subclasses provide `loadEntity` / `saveEntity` / `freeEntity` (named like `Storage`, so they don't clash with the public `save()`); `saveEntity` / `freeEntity` failures go to the constructor `ErrorHandler` via `handleCaughtError` (state is restored before a fatal error is rethrown); `loadEntity` failures are thrown as `IllegalStateException` (fatal errors as is). `StorageKeeper` adapts a `Storage<I, E>` (or three lambdas `load` / `save` / `free`; `loadLimit` is the last parameter) into those hooks. Hold/release imbalance throws — the API is strict, on purpose.
 
 ### Other building blocks
 
@@ -84,7 +93,7 @@ Subclasses provide `load` / `save` / `free` / `handleError`. `StorageKeeper` ada
 
 ## Testing notes
 
-`kotlin("test")` (JUnit Platform). Tests live under `src/test/kotlin` mirroring main packages. Concurrency tests (e.g. `TestSluiceConcurrent.kt`) exist alongside unit tests — keep them `@Test`-runnable from a single `./gradlew test` without external services.
+`kotlin("test")` (JUnit Platform). Tests live under `src/test/kotlin` mirroring main packages. Concurrency tests (e.g. `TestSluiceConcurrent.kt`) exist alongside unit tests — keep them `@Test`-runnable from a single `./gradlew test` without external services. Keeper tests (`TestKeeper`) use a contract-respecting `ManualAssistant` (never runs code inline) and wait for keeper waiters by thread state (`TIMED_WAITING` = waiting inside the keeper, storage blocks use untimed waits) instead of `sleep`; `TestKeeperConcurrent` relies on a slow `save` to catch lost changes.
 
 ## Conventions
 

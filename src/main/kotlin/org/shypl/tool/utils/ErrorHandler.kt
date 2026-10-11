@@ -5,21 +5,21 @@ import org.shypl.tool.logging.ownLogger
 
 fun interface ErrorHandler {
 	fun handleError(message: String, error: Throwable?)
+}
 
-	/**
-	 * Calls [handleError]; an error of the handler itself goes to the logger ([System.err] if the logger fails too),
-	 * never to the caller.
-	 */
-	fun handleErrorFullSafety(message: String, error: Throwable? = null) {
-		try {
-			handleError(message, error)
-		}
-		catch (e: Throwable) {
-			logErrorFullSafety(
-				"Error on handle error after '$message'" + (error?.let { "\n> Source cause:\n" + it.stackTraceToString().prependIndent(" ") } ?: ""),
-				e
-			)
-		}
+/**
+ * Calls [ErrorHandler.handleError]; an error of the handler itself goes to the logger ([System.err] if the logger
+ * fails too), never to the caller.
+ */
+fun ErrorHandler.handleErrorFullSafety(message: String, error: Throwable? = null) {
+	try {
+		handleError(message, error)
+	}
+	catch (e: Throwable) {
+		logErrorFullSafety(
+			"Error on handle error after '$message'" + (error?.let { "\n> Source cause:\n" + it.stackTraceToString().prependIndent(" ") } ?: ""),
+			e
+		)
 	}
 }
 
@@ -82,8 +82,7 @@ inline fun protect(code: () -> Unit, fail: (Throwable) -> Unit) {
 /**
  * Logs the [error] by the own logger, or prints it to [System.err] if the logger fails. Never throws.
  */
-@PublishedApi
-internal fun logErrorFullSafety(message: String, error: Throwable) {
+fun logErrorFullSafety(message: String, error: Throwable) {
 	try {
 		Logging.ownLogger().error(message, error)
 	}

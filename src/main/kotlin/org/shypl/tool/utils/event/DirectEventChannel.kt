@@ -20,27 +20,27 @@ class DirectEventChannel<E : Any>(
 	errorHandler: ErrorHandler,
 	manyObserversPerType: Boolean,
 ) : ClearableEventChannel<E> {
-
+	
 	constructor(emerger: EventEmerger<E>, errorHandler: ErrorHandler) : this(emerger, errorHandler, false)
-
+	
 	private val observers = EventObservers("DirectEventChannel", emerger, errorHandler, manyObserversPerType)
 	private val queue = ArrayDeque<() -> Unit>()
 	private var busy = false
-
+	
 	override fun <T : E> observeEvent(type: KClass<T>, fn: (T) -> Unit): Cancelable {
 		val observer = Observer(type, fn)
 		perform { observers.add(observer) }
 		return observer
 	}
-
+	
 	override fun dispatchEvent(event: E) {
 		perform { observers.deliver(event) }
 	}
-
+	
 	override fun clear() {
 		perform { observers.clear() }
 	}
-
+	
 	private fun perform(action: () -> Unit) {
 		if (busy) {
 			queue.addLast(action)
@@ -59,7 +59,7 @@ class DirectEventChannel<E : Any>(
 			busy = false
 		}
 	}
-
+	
 	@Suppress("UNCHECKED_CAST")
 	private inner class Observer<T : Any>(type: KClass<T>, fn: (T) -> Unit) : EventObservers.Observer(type, fn as (Any) -> Unit), Cancelable {
 		override fun cancel() {

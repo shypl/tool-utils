@@ -36,12 +36,15 @@ class MediatorStoppable(
 	}
 }
 
+/**
+ * Fires all [targets] once, on the first call; later calls do nothing. Every target is fired even if some throw:
+ * the first error is rethrown after all of them, the others are attached to it as suppressed.
+ */
 class CompositeStoppable(targets: Collection<Stoppable>) : Stoppable {
-	private val targets = targets.toMutableList()
+	private var targets: List<Stoppable>? = targets.toList()
 	
 	override fun stop() {
-		targets.forEach(Stoppable::stop)
-		targets.clear()
+		synchronized(this) { targets.also { targets = null } }?.forEachSafely(Stoppable::stop)
 	}
 }
 

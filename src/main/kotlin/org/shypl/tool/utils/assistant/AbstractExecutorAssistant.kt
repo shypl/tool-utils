@@ -1,6 +1,7 @@
 package org.shypl.tool.utils.assistant
 
 import org.shypl.tool.utils.ErrorHandler
+import org.shypl.tool.utils.handleErrorFullSafety
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException

@@ -19,11 +19,11 @@ fun <K, V> Map<K, V>.toMutableBiMap(): MutableBiMap<K, V> {
 	}
 }
 
-fun <K, V> biMapOf(vararg pairs: Pair<K, V>) : BiMap<K, V> {
+fun <K, V> biMapOf(vararg pairs: Pair<K, V>): BiMap<K, V> {
 	return mutableBiMapOf(*pairs)
 }
 
-fun <K, V> mutableBiMapOf(vararg pairs: Pair<K, V>) : MutableBiMap<K, V> {
+fun <K, V> mutableBiMapOf(vararg pairs: Pair<K, V>): MutableBiMap<K, V> {
 	return HashBiMap<K, V>(pairs.size).also {
 		it.putAll(pairs)
 	}

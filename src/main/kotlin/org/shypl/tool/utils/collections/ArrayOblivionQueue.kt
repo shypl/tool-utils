@@ -2,7 +2,7 @@ package org.shypl.tool.utils.collections
 
 import org.shypl.tool.lang.checkIndex
 
-class ArrayOblivionQueue<E: Any>(
+class ArrayOblivionQueue<E : Any>(
 	private val capacity: Int
 ) : Queue<E>, AbstractList<E>() {
 	init {

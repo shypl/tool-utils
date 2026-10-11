@@ -2,6 +2,7 @@ package org.shypl.tool.utils.assistant
 
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.handleCaughtError
+import org.shypl.tool.utils.handleErrorFullSafety
 
 /**
  * Runs code protected by [errorHandler]:

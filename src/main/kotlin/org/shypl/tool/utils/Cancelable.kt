@@ -35,12 +35,15 @@ class MediatorCancelable(
 	}
 }
 
+/**
+ * Fires all [targets] once, on the first call; later calls do nothing. Every target is fired even if some throw:
+ * the first error is rethrown after all of them, the others are attached to it as suppressed.
+ */
 class CompositeCancelable(targets: Collection<Cancelable>) : Cancelable {
-	private val targets = targets.toMutableList()
+	private var targets: List<Cancelable>? = targets.toList()
 	
 	override fun cancel() {
-		targets.forEach(Cancelable::cancel)
-		targets.clear()
+		synchronized(this) { targets.also { targets = null } }?.forEachSafely(Cancelable::cancel)
 	}
 }
 
@@ -78,5 +81,24 @@ private abstract class CancelableInterrupter(target: Cancelable) {
 		override fun stop() {
 			this.interrupt()
 		}
+	}
+}
+
+/**
+ * Calls [action] for every element even if some calls throw: the first error is rethrown after all calls,
+ * the others are attached to it as suppressed.
+ */
+internal inline fun <T> List<T>.forEachSafely(action: (T) -> Unit) {
+	var error: Throwable? = null
+	for (element in this) {
+		try {
+			action(element)
+		}
+		catch (e: Throwable) {
+			if (error == null) error = e else error.addSuppressed(e)
+		}
+	}
+	if (error != null) {
+		throw error
 	}
 }

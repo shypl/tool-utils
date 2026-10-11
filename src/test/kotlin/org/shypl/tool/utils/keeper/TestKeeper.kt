@@ -1,15 +1,9 @@
-@file:Suppress("unused")
-
 package org.shypl.tool.utils.keeper
 
-import junit.framework.TestCase.assertEquals
-import junit.framework.TestCase.assertNotNull
-import junit.framework.TestCase.assertTrue
 import org.shypl.tool.utils.ErrorHandler
-import org.shypl.tool.utils.assistant.TemporalAssistant
 import org.shypl.tool.utils.assistant.AssistantTask
+import org.shypl.tool.utils.assistant.TemporalAssistant
 import java.util.concurrent.BlockingQueue
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -19,20 +13,32 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class TestKeeper {
 	class TestEntity(val id: Int, var data: String = "init")
-	
+
+	/**
+	 * Keeps all code in [tasks] until it is fired explicitly (never runs it inside the call).
+	 */
 	class ManualAssistant : TemporalAssistant {
 		override val stopped = false
 		val tasks: BlockingQueue<Task> = LinkedBlockingQueue()
-		
+
+		/**
+		 * Refuse all code as a stopped assistant does.
+		 */
+		@Volatile var refuse = false
+
 		class Task(val code: () -> Unit) : AssistantTask {
 			override val scheduled = true
 			@Volatile var cancelled = false
@@ -40,165 +46,195 @@ class TestKeeper {
 				cancelled = true
 			}
 		}
-		
+
+		val active: Int
+			get() = tasks.count { !it.cancelled }
+
 		override fun schedule(delay: Duration, code: () -> Unit): AssistantTask {
-			val task = Task(code)
-			tasks.add(task)
-			return task
+			if (refuse) return AssistantTask.DUMMY
+			return Task(code).also { tasks.add(it) }
 		}
-		
-		override fun repeat(delay: Duration, code: () -> Unit): AssistantTask = AssistantTask.DUMMY
-		override fun execute(code: () -> Unit): Boolean {
-			code()
-			return true
-		}
-		
-		override fun charge(code: () -> Unit): AssistantTask {
-			code(); return AssistantTask.DUMMY
-		}
-		
+
+		override fun repeat(delay: Duration, code: () -> Unit): AssistantTask = schedule(delay, code)
+
+		override fun execute(code: () -> Unit): Boolean = schedule(Duration.ZERO, code).scheduled
+
+		override fun charge(code: () -> Unit): AssistantTask = schedule(Duration.ZERO, code)
+
 		fun fireExisting() {
-			val count = tasks.size
-			repeat(count) {
+			repeat(tasks.size) {
 				val task = tasks.poll()
 				if (task != null && !task.cancelled) task.code()
 			}
 		}
 	}
-	
-	private lateinit var assistant: ManualAssistant
-	private lateinit var storage: ControlledStorage
-	private lateinit var keeper: StorageKeeper<Int, TestEntity, TestEntity, TestEntity>
-	private val errors = ConcurrentLinkedQueue<Throwable>()
-	
+
 	class ControlledStorage {
 		val loadCount = AtomicInteger()
 		val saveCount = AtomicInteger()
 		val freeCount = AtomicInteger()
-		
+
 		@Volatile var onLoadStart = CountDownLatch(0)
 		@Volatile var onSaveStart = CountDownLatch(0)
 		@Volatile var onFreeStart = CountDownLatch(0)
 		@Volatile var loadBlock = CountDownLatch(0)
 		@Volatile var saveBlock = CountDownLatch(0)
 		@Volatile var freeBlock = CountDownLatch(0)
-		@Volatile var failLoad = false
-		
+		@Volatile var loadError: Throwable? = null
+		@Volatile var saveError: ((Int) -> Throwable?)? = null
+
 		fun load(id: Int): TestEntity {
 			loadCount.incrementAndGet()
 			onLoadStart.countDown()
 			loadBlock.await()
-			if (failLoad) throw RuntimeException("Load fail")
+			loadError?.let { throw it }
 			return TestEntity(id)
 		}
-		
-		fun save(id: Int, entity: TestEntity) {
+
+		fun save(id: Int, @Suppress("unused") entity: TestEntity) {
 			saveCount.incrementAndGet()
 			onSaveStart.countDown()
 			saveBlock.await()
+			saveError?.invoke(id)?.let { throw it }
 		}
-		
-		fun free(id: Int, entity: TestEntity) {
+
+		fun free(@Suppress("unused") id: Int, @Suppress("unused") entity: TestEntity) {
 			freeCount.incrementAndGet()
 			onFreeStart.countDown()
 			freeBlock.await()
 		}
 	}
-	
+
+	/**
+	 * Runs [block] on a new thread; [join] returns its result or rethrows its error.
+	 */
+	class Async<T>(block: () -> T) {
+		@Volatile private var result: Result<T>? = null
+
+		val thread = Thread { result = runCatching(block) }.apply { start() }
+
+		fun join(): T {
+			thread.join(5000)
+			assertFalse(thread.isAlive, "Thread hangs")
+			return result!!.getOrThrow()
+		}
+
+		fun failure(): Throwable {
+			thread.join(5000)
+			assertFalse(thread.isAlive, "Thread hangs")
+			return result!!.exceptionOrNull() ?: fail("Failure expected")
+		}
+
+		/**
+		 * Waits until the thread waits for the keeper (a timed wait, unlike the untimed blocks of [ControlledStorage]).
+		 */
+		fun awaitKeeperWaiting() {
+			val deadline = System.nanoTime() + 2.seconds.inWholeNanoseconds
+			while (thread.state != Thread.State.TIMED_WAITING) {
+				assertTrue(System.nanoTime() < deadline, "Thread doesn't wait")
+				Thread.onSpinWait()
+			}
+		}
+	}
+
+	private lateinit var assistant: ManualAssistant
+	private lateinit var storage: ControlledStorage
+	private lateinit var keeper: StorageKeeper<Int, TestEntity>
+	private val errors = ConcurrentLinkedQueue<Pair<String, Throwable?>>()
+	private val errorHandler = ErrorHandler { message, error -> errors.add(message to error) }
+
+	private fun createKeeper(storage: ControlledStorage, loadLimit: Duration = 500.milliseconds) = StorageKeeper<Int, TestEntity>(
+		assistant = assistant,
+		errorHandler = errorHandler,
+		lifetime = 100.milliseconds,
+		loadLimit = loadLimit,
+		load = { storage.load(it) },
+		save = { id, e -> storage.save(id, e) },
+		free = { id, e -> storage.free(id, e) }
+	)
+
 	@BeforeTest
 	fun setup() {
 		assistant = ManualAssistant()
 		storage = ControlledStorage()
-		val errorHandler = object : ErrorHandler {
-			override fun handleError(message: String, error: Throwable?) {
-				if (error != null) errors.add(error)
-			}
-		}
-		keeper = StorageKeeper(
-			assistant = assistant,
-			lifetime = 100.milliseconds,
-			loadLimit = 500.milliseconds,
-			errorHandler = errorHandler,
-			load = { storage.load(it) },
-			save = { id, e -> storage.save(id, e) },
-			dispose = { id, e -> storage.free(id, e) }
-		)
+		keeper = createKeeper(storage)
 	}
-	
-	@Test
-	fun `test resurrection from SAVING state`() {
-		// 1. Объект загружен, flush запланирован в assistant.tasks
-		keeper.get(1)
-		assertEquals(1, assistant.tasks.size, "Flush should be scheduled")
-		
+
+	/**
+	 * Starts the flush by the timer on another thread and waits until it blocks in the save.
+	 */
+	private fun startBlockedSave(): Async<Unit> {
 		storage.onSaveStart = CountDownLatch(1)
 		storage.saveBlock = CountDownLatch(1)
-		
-		// 2. Запускаем выполнение задач ассистента в отдельном потоке
-		val flushThread = Thread {
-			assistant.fireExisting()
-		}
-		flushThread.start()
-		
-		// Ждем, пока поток дойдет до выполнения save()
-		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS), "Save should start in background thread")
-		
-		// 3. Состояние сейчас SAVING. Пытаемся получить объект.
-		// Он должен перевестись в READY и не удалиться.
-		val entity = keeper.get(1)
-		assertNotNull(entity)
-		
-		storage.saveBlock.countDown() // Разблокируем save()
-		flushThread.join()
-		
-		// Проверяем, что сущность осталась в кэше
+		val flush = Async { assistant.fireExisting() }
+		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS), "Save should start")
+		return flush
+	}
+
+	/**
+	 * Starts the flush by the timer on another thread and waits until it blocks in the free.
+	 */
+	private fun startBlockedFree(): Async<Unit> {
+		storage.onFreeStart = CountDownLatch(1)
+		storage.freeBlock = CountDownLatch(1)
+		val flush = Async { assistant.fireExisting() }
+		assertTrue(storage.onFreeStart.await(2, TimeUnit.SECONDS), "Free should start")
+		return flush
+	}
+
+	/**
+	 * Starts a load of the entity 1 on another thread and waits until it blocks in the load.
+	 */
+	private fun startBlockedLoad(): Async<TestEntity> {
+		storage.onLoadStart = CountDownLatch(1)
+		storage.loadBlock = CountDownLatch(1)
+		val load = Async { keeper.get(1) }
+		assertTrue(storage.onLoadStart.await(2, TimeUnit.SECONDS), "Load should start")
+		return load
+	}
+
+	@Test
+	fun `test resurrection from SAVING state`() {
+		keeper.get(1)
+		assertEquals(1, assistant.tasks.size, "Flush should be scheduled")
+
+		val flush = startBlockedSave()
+
+		// SAVING: the entity stays loaded
+		assertNotNull(keeper.get(1))
+
+		storage.saveBlock.countDown()
+		flush.join()
+
 		assertNotNull(keeper.touch(1), "Entity must be present after resurrection")
 		assertEquals(0, storage.freeCount.get(), "Free must not be called as entity resurrected")
 	}
-	
+
 	@Test
 	fun `test load timeout`() {
-		storage.loadBlock = CountDownLatch(1)
-		storage.onLoadStart = CountDownLatch(1)
-		
-		val t1 = Thread { keeper.get(1) }
-		t1.start()
-		
-		assertTrue(storage.onLoadStart.await(2, TimeUnit.SECONDS), "Load should start")
-		
-		val error = assertFailsWith<RuntimeException> {
-			keeper.get(1)
-		}
-		
-		assertTrue(error.message!!.contains("timeout"))
-		
+		val load = startBlockedLoad()
+
+		val error = assertFailsWith<IllegalStateException> { keeper.get(1) }
+		assertTrue(error.message!!.contains("load timeout"))
+
 		storage.loadBlock.countDown()
-		t1.join()
+		load.join()
 	}
-	
+
 	@Test
 	fun `test touch during saving`() {
 		keeper.get(1)
-		
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		
-		val flushThread = Thread { assistant.fireExisting() }
-		flushThread.start()
-		
-		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS))
-		
-		// Состояние SAVING. Делаем touch.
-		val entity = keeper.touch(1)
-		assertNotNull(entity)
-		
+		val flush = startBlockedSave()
+
+		assertNotNull(keeper.touch(1))
+
 		storage.saveBlock.countDown()
-		flushThread.join()
-		
-		// Объект должен остаться в READY (т.к. touch выставил restore)
+		flush.join()
+
+		// touch set restore: the entity stays READY with a new flush
 		assertNotNull(keeper.touch(1))
 		assertEquals(0, storage.freeCount.get())
-		
+
 		assistant.fireExisting()
 		assertNull(keeper.touch(1))
 		assertEquals(1, storage.freeCount.get())
@@ -209,340 +245,379 @@ class TestKeeper {
 		keeper.get(1)
 		val task1 = assistant.tasks.peek()
 		assertNotNull(task1)
-		
+
 		keeper.touch(1)
-		
-		assertTrue(task1!!.cancelled, "Touch should cancel previous flush task")
+
+		assertTrue(task1.cancelled, "Touch should cancel previous flush task")
 		assertEquals(2, assistant.tasks.size, "Should have two tasks (one cancelled, one active)")
-		assertEquals(1, assistant.tasks.count { !it.cancelled }, "Only one active task")
+		assertEquals(1, assistant.active, "Only one active task")
 	}
-	
-	@Suppress("AssignedValueIsNeverRead")
+
 	@Test
 	fun `test save failure retry`() {
 		var fail = true
-		val failingKeeper = StorageKeeper(
-			assistant = assistant,
-			lifetime = 100.milliseconds,
-			errorHandler = object : ErrorHandler {
-				override fun handleError(message: String, error: Throwable?) {
-					errors.add(error!!)
-				}
-			},
-			load = { it: Int -> TestEntity(it) },
-			save = { _, _ ->
-				if (fail) {
-					fail = false
-					throw RuntimeException("IO")
-				}
-			},
-			dispose = { _, _ -> }
-		)
-		
-		failingKeeper.get(1)
-		assistant.fireExisting() // Первая попытка - провал
-		
+		storage.saveError = { if (fail) RuntimeException("IO").also { fail = false } else null }
+
+		keeper.get(1)
+		assistant.fireExisting()
+
 		assertEquals(1, errors.size)
-		assertNotNull(failingKeeper.touch(1))
-		assertEquals(1, assistant.tasks.count { !it.cancelled }, "Should reschedule after fail")
-		
-		assistant.fireExisting() // Вторая попытка - успех
-		assertNull(failingKeeper.touch(1), "Should be removed after successful save")
+		assertTrue(errors.peek().first.contains("save failed"))
+		assertNotNull(keeper.touch(1))
+		assertEquals(1, assistant.active, "Should reschedule after fail")
+
+		assistant.fireExisting()
+		assertNull(keeper.touch(1), "Should be removed after successful save")
 	}
-	
+
 	@Test
 	fun `test full flush`() {
 		keeper.get(1)
 		keeper.get(2)
-		
-		val result = keeper.flush()
-		assertTrue(result)
+
+		assertTrue(keeper.flush())
 		assertEquals(2, storage.saveCount.get())
 		assertEquals(2, storage.freeCount.get())
+		assertEquals(0, assistant.active, "Flush tasks should be canceled")
 		assertTrue(keeper.flush())
 	}
-	
+
+	@Test
+	fun `test flush continues after save error`() {
+		storage.saveError = { if (it == 1) RuntimeException("IO") else null }
+		keeper.get(1)
+		keeper.get(2)
+
+		assertFalse(keeper.flush())
+		assertEquals(2, storage.saveCount.get())
+		assertEquals(1, errors.size)
+		assertNotNull(keeper.touch(1))
+		assertNull(keeper.touch(2))
+	}
+
 	@Test
 	fun `test concurrent load`() {
 		storage.onLoadStart = CountDownLatch(1)
 		storage.loadBlock = CountDownLatch(1)
-		
-		val threads = List(10) {
-			Thread { keeper.get(1) }.apply { start() }
-		}
-		
+
+		val loads = List(10) { Async { keeper.get(1) } }
+
 		assertTrue(storage.onLoadStart.await(2, TimeUnit.SECONDS))
-		assertEquals(1, storage.loadCount.get(), "Only one load should be triggered")
-		
 		storage.loadBlock.countDown()
-		threads.forEach { it.join(5000) }
-		
-		assertEquals(1, storage.loadCount.get())
+
+		val entities = loads.map { it.join() }
+		assertEquals(1, storage.loadCount.get(), "Only one load should be triggered")
+		entities.forEach { assertSame(entities[0], it) }
+		assertEquals(1, assistant.active)
 	}
-	
+
 	@Test
 	fun `test concurrent hold and release`() {
-		val count = 100
-		val threads = List(count) {
-			Thread {
+		val holders = List(100) {
+			Async {
 				keeper.hold(1)
 				Thread.sleep(1)
 				keeper.release(1)
 			}
 		}
-		
-		threads.forEach { it.start() }
-		threads.forEach { it.join() }
-		
-		// После всех hold/release объект должен быть в кэше и запланирован на flush
+		holders.forEach { it.join() }
+
 		assertNotNull(keeper.touch(1))
-		assertEquals(1, assistant.tasks.count { !it.cancelled })
-		
+		assertEquals(1, assistant.active)
+
 		assistant.fireExisting()
 		assertNull(keeper.touch(1), "Should be removed after flush")
 		assertEquals(1, storage.saveCount.get())
 	}
-	
+
 	@Test
 	fun `test excess releases`() {
 		keeper.hold(1)
 		keeper.release(1)
-		assertFailsWith<RuntimeException> {
-			keeper.release(1)
-		}
+		val error = assertFailsWith<IllegalStateException> { keeper.release(1) }
+		assertTrue(error.message!!.contains("excess release"))
 	}
-	
+
 	@Test
 	fun `test free failure`() {
-		val keeperWithFailingFree = StorageKeeper<Int, TestEntity, TestEntity, TestEntity>(
-			assistant = assistant,
-			lifetime = 100.milliseconds,
-			errorHandler = object : ErrorHandler {
-				override fun handleError(message: String, error: Throwable?) {
-					errors.add(error!!)
-				}
-			},
-			load = { id: Int -> TestEntity(id) },
+		val keeper = StorageKeeper<Int, TestEntity>(
+			assistant, errorHandler, 100.milliseconds,
+			load = { TestEntity(it) },
 			save = { _, _ -> },
-			dispose = { _, _ -> throw RuntimeException("Free error") }
+			free = { _, _ -> throw RuntimeException("Free error") }
 		)
-		
-		keeperWithFailingFree.get(1)
+
+		keeper.get(1)
 		assistant.fireExisting()
-		
+
 		assertEquals(1, errors.size)
-		assertTrue(errors.peek()!!.message!!.contains("Free error"))
-		assertNull(keeperWithFailingFree.touch(1), "Should still be removed even if free fails")
+		assertEquals("Free error", errors.peek().second!!.message)
+		assertNull(keeper.touch(1), "Should still be removed even if free fails")
 	}
-	
+
 	@Test
 	fun `test hold during saving`() {
 		keeper.get(1)
-		
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		
-		val flushThread = Thread { assistant.fireExisting() }
-		flushThread.start()
-		
-		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS))
-		
-		// Состояние SAVING. Делаем hold.
+		val flush = startBlockedSave()
+
 		keeper.hold(1)
-		
+
 		storage.saveBlock.countDown()
-		flushThread.join()
-		
-		// Объект должен остаться в READY (т.к. был hold) и не удалиться
-		val entry = keeper.touch(1)
-		assertNotNull(entry)
+		flush.join()
+
+		assertNotNull(keeper.touch(1))
 		assertEquals(0, storage.freeCount.get())
-		
+		assertEquals(0, assistant.active, "Held entity should not be flushed")
+
 		keeper.release(1)
 		assistant.fireExisting()
 		assertNull(keeper.touch(1))
 		assertEquals(1, storage.freeCount.get())
 	}
-	
+
+	@Test
+	fun `test release during saving keeps changes`() {
+		val entity = keeper.get(1)
+		val flush = startBlockedSave()
+
+		keeper.hold(1)
+		entity.data = "changed"
+		keeper.release(1)
+
+		storage.saveBlock.countDown()
+		flush.join()
+
+		assertNotNull(keeper.touch(1), "Entity changed during save must stay")
+		assistant.fireExisting()
+		assertEquals(2, storage.saveCount.get(), "Changes should be saved again")
+		assertEquals(1, storage.freeCount.get())
+	}
+
+	@Test
+	fun `test held entity is not flushed by stale timer`() {
+		keeper.get(1)
+		val stale = assistant.tasks.peek()
+
+		keeper.hold(1)
+		assertTrue(stale.cancelled)
+		stale.code() // the task started before it was canceled
+		assertEquals(0, storage.saveCount.get(), "Held entity must not be saved by the timer")
+
+		keeper.release(1)
+		assistant.fireExisting()
+		assertEquals(1, storage.saveCount.get())
+		assertNull(keeper.touch(1))
+	}
+
+	@Test
+	fun `test flush saves held entities and frees not held`() {
+		keeper.get(1)
+		keeper.hold(2)
+
+		assertFalse(keeper.flush())
+		assertEquals(2, storage.saveCount.get(), "Held entity should be saved too")
+		assertEquals(1, storage.freeCount.get())
+		assertNull(keeper.touch(1))
+		assertNotNull(keeper.touch(2), "Held entity should stay loaded")
+		assertEquals(0, assistant.active, "Held entity should not be flushed by the timer")
+
+		keeper.release(2)
+		assertTrue(keeper.flush())
+		assertEquals(3, storage.saveCount.get())
+		assertEquals(2, storage.freeCount.get())
+	}
+
+	@Test
+	fun `test stale flush task ignores rescheduling`() {
+		keeper.get(1)
+		val stale = assistant.tasks.peek()
+
+		keeper.get(1)
+		stale.code() // the task started before it was canceled
+
+		assertEquals(0, storage.saveCount.get())
+		assertNotNull(keeper.touch(1))
+	}
+
+	@Test
+	fun `test stale flush task ignores reloaded entry`() {
+		keeper.get(1)
+		val stale = assistant.tasks.peek()
+		assistant.fireExisting()
+		assertEquals(1, storage.freeCount.get())
+
+		keeper.get(1)
+		stale.code()
+
+		assertEquals(1, storage.saveCount.get())
+		assertNotNull(keeper.touch(1))
+	}
+
 	@Test
 	fun `test wait timeout in freeing state`() {
 		keeper.get(1)
-		
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		storage.onFreeStart = CountDownLatch(1)
-		storage.freeBlock = CountDownLatch(1)
-		
-		val flushThread = Thread { assistant.fireExisting() }
-		flushThread.start()
-		
-		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS))
-		storage.saveBlock.countDown()
-		
-		assertTrue(storage.onFreeStart.await(2, TimeUnit.SECONDS))
-		// Теперь состояние FREEING и поток заблокирован в free()
-		
-		val error = assertFailsWith<RuntimeException> {
-			keeper.get(1)
-		}
+		val flush = startBlockedFree()
+
+		val error = assertFailsWith<IllegalStateException> { keeper.get(1) }
 		assertTrue(error.message!!.contains("freeing timeout"))
-		
+
 		storage.freeBlock.countDown()
-		flushThread.join()
+		flush.join()
 	}
-	
+
 	@Test
 	fun `test waiting thread interrupted`() {
 		keeper.get(1)
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		storage.onFreeStart = CountDownLatch(1)
-		storage.freeBlock = CountDownLatch(1)
-		
-		val flushThread = Thread { assistant.fireExisting() }
-		flushThread.start()
-		
-		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS))
-		storage.saveBlock.countDown()
-		assertTrue(storage.onFreeStart.await(2, TimeUnit.SECONDS))
-		
-		var interrupted = false
-		val waiterThread = Thread {
-			try {
-				keeper.get(1)
-			}
-			catch (e: RuntimeException) {
-				errors.add(e)
-				interrupted = Thread.interrupted()
-			}
+		val flush = startBlockedFree()
+
+		val waiter = Async {
+			val error = runCatching { keeper.get(1) }.exceptionOrNull()
+			error to Thread.interrupted()
 		}
-		waiterThread.start()
-		Thread.sleep(100)
-		waiterThread.interrupt()
-		waiterThread.join()
-		
-		val error = errors.last()
+		waiter.awaitKeeperWaiting()
+		waiter.thread.interrupt()
+		val (error, interrupted) = waiter.join()
+
+		assertIs<IllegalStateException>(error)
 		assertTrue(error.message!!.contains("interrupted"))
 		assertTrue(interrupted, "Thread should have interrupted flag set")
-		
+
 		storage.freeBlock.countDown()
-		flushThread.join()
+		flush.join()
 	}
 
 	@Test
 	fun `test freeing state successful wait`() {
 		keeper.get(1)
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		storage.onFreeStart = CountDownLatch(1)
-		storage.freeBlock = CountDownLatch(1)
-		
-		val flushThread = Thread { assistant.fireExisting() }
-		flushThread.start()
-		
-		storage.onSaveStart.await()
-		storage.saveBlock.countDown()
-		storage.onFreeStart.await()
-		
-		val reloadThread = Thread {
-			keeper.get(1)
-		}
-		reloadThread.start()
-		
-		Thread.sleep(100)
+		val flush = startBlockedFree()
+
+		val reload = Async { keeper.get(1) }
+		reload.awaitKeeperWaiting()
+
 		storage.freeBlock.countDown()
-		flushThread.join()
-		reloadThread.join()
-		
+		flush.join()
+		reload.join()
+
 		assertEquals(2, storage.loadCount.get())
 	}
 
 	@Test
 	fun `test another thread load failure`() {
-		storage.onLoadStart = CountDownLatch(1)
-		storage.loadBlock = CountDownLatch(1)
-		storage.failLoad = true
-		
-		val t1 = Thread {
-			try { keeper.get(1) } catch (e: Exception) {}
-		}
-		t1.start()
-		
-		storage.onLoadStart.await()
-		
-		val t2 = Thread {
-			try { keeper.get(1) } catch (e: Exception) { errors.add(e) }
-		}
-		t2.start()
-		
-		Thread.sleep(100)
-		
+		storage.loadError = RuntimeException("Load fail")
+		val load = startBlockedLoad()
+
+		val waiter = Async { keeper.get(1) }
+		waiter.awaitKeeperWaiting()
+
 		storage.loadBlock.countDown()
-		t1.join()
-		t2.join()
-		
-		val error = errors.last()
-		assertTrue(error.message!!.contains("is not exist"), "Expected 'is not exist' error but got: ${error.message}")
+		assertEquals("Load fail", load.failure().cause!!.message)
+
+		val error = waiter.failure()
+		assertTrue(error.message!!.contains("load failed"), "Unexpected error: ${error.message}")
+		assertEquals("Load fail", error.cause!!.message, "Waiter should get the load error")
+		assertEquals(1, storage.loadCount.get(), "Waiter should not repeat the failed load")
+	}
+
+	@Test
+	fun `test hold waiting for load timeout does not pin entity`() {
+		val load = startBlockedLoad()
+
+		assertFailsWith<IllegalStateException> { keeper.hold(1) }
+
+		storage.loadBlock.countDown()
+		load.join()
+
+		assistant.fireExisting()
+		assertNull(keeper.touch(1), "Entity should be flushed")
+		assertEquals(1, storage.freeCount.get())
+	}
+
+	@Test
+	fun `test hold waiting for load suspends flush`() {
+		val load = startBlockedLoad()
+		val holder = Async { keeper.hold(1) }
+		holder.awaitKeeperWaiting()
+
+		storage.loadBlock.countDown()
+		assertSame(load.join(), holder.join())
+
+		assertEquals(0, assistant.active, "Held entity should not be flushed")
+		keeper.release(1)
+		assertEquals(1, assistant.active)
 	}
 
 	@Test
 	fun `test touch and get with holds`() {
 		keeper.hold(1)
-		
-		// touch while holds > 0 (tryScheduleFlush should skip)
-		val e1 = keeper.touch(1)
-		assertNotNull(e1)
-		assertEquals(0, assistant.tasks.count { !it.cancelled }, "Flush should NOT be scheduled when held")
-		
-		// get while holds > 0
-		val e2 = keeper.get(1)
-		assertNotNull(e2)
-		assertEquals(0, assistant.tasks.count { !it.cancelled })
-		
+
+		assertNotNull(keeper.touch(1))
+		assertEquals(0, assistant.active, "Flush should NOT be scheduled when held")
+
+		assertNotNull(keeper.get(1))
+		assertEquals(0, assistant.active)
+
 		keeper.release(1)
-		assertEquals(1, assistant.tasks.count { !it.cancelled })
+		assertEquals(1, assistant.active)
 	}
 
 	@Test
 	fun `test flush returns false`() {
 		keeper.hold(1)
-		val result = keeper.flush()
-		kotlin.test.assertFalse(result)
-		
+		assertFalse(keeper.flush())
+
 		keeper.release(1)
 		assertTrue(keeper.flush())
 	}
 
 	@Test
-	fun `test doFlush with null entry`() {
-		// This is hard to trigger naturally, but we can call it if we know the ID
-		// and ensure it's removed just before doFlush's computeIfPresent.
-		// Since we can't easily hook into computeIfPresent, we'll just call it for a non-existent ID.
-		// doFlush(id) calls entities.computeIfPresent(id). If id is not in map, it returns null.
-		
-		// AbstractKeeper.doFlush is private, but we can call it via reflection if we REALLY want 100% coverage
-		val doFlushMethod = AbstractKeeper::class.java.getDeclaredMethod("doFlush", Any::class.java)
-		doFlushMethod.isAccessible = true
-		doFlushMethod.invoke(keeper, 999) // Should just return safely (line 211)
-	}
-	
-	@Test
 	fun `test load failure`() {
-		val failingKeeper = StorageKeeper<Int, TestEntity, TestEntity, TestEntity>(
-			assistant = assistant,
-			lifetime = 100.milliseconds,
-			errorHandler = object : ErrorHandler {
-				override fun handleError(message: String, error: Throwable?) {}
-			},
-			load = { throw RuntimeException("Load error") },
-			save = { _, _ -> },
-			dispose = { _, _ -> }
-		)
-		
-		assertFailsWith<RuntimeException> { failingKeeper.get(1) }
-		assertNull(failingKeeper.touch(1))
+		storage.loadError = RuntimeException("Load error")
+
+		val error = assertFailsWith<IllegalStateException> { keeper.get(1) }
+		assertEquals("Load error", error.cause!!.message)
+		assertNull(keeper.touch(1))
+
+		storage.loadError = null
+		assertNotNull(keeper.get(1), "Next access should load again")
+		assertEquals(2, storage.loadCount.get())
 	}
-	
+
+	@Test
+	fun `test fatal load error is rethrown as is`() {
+		val oom = OutOfMemoryError("test")
+		storage.loadError = oom
+
+		assertSame(oom, assertFailsWith<OutOfMemoryError> { keeper.get(1) })
+		assertNull(keeper.touch(1))
+	}
+
+	@Test
+	fun `test interrupted load restores interrupt flag`() {
+		storage.loadError = InterruptedException()
+
+		val (error, interrupted) = Async {
+			runCatching { keeper.get(1) }.exceptionOrNull() to Thread.interrupted()
+		}.join()
+
+		assertIs<InterruptedException>(error!!.cause)
+		assertTrue(interrupted)
+	}
+
+	@Test
+	fun `test fatal save error keeps entry consistent`() {
+		var fail = true
+		storage.saveError = { if (fail) OutOfMemoryError("test").also { fail = false } else null }
+		keeper.get(1)
+
+		assertFailsWith<OutOfMemoryError> { assistant.fireExisting() }
+		assertEquals(1, errors.size, "Fatal error should be reported")
+		assertEquals(1, assistant.active, "Flush should be planned again")
+
+		assistant.fireExisting()
+		assertNull(keeper.touch(1))
+		assertEquals(1, storage.freeCount.get())
+	}
+
 	@Test
 	fun `test StorageKeeper constructors and delegation`() {
 		val storage = object : Storage<Int, TestEntity> {
@@ -550,190 +625,72 @@ class TestKeeper {
 			override fun saveEntity(id: Int, entity: TestEntity) {}
 			override fun freeEntity(id: Int, entity: TestEntity) {}
 		}
-		
-		val keeper1 = StorageKeeper(assistant, 1.seconds, 1.seconds, object : ErrorHandler {
-			override fun handleError(message: String, error: Throwable?) {}
-		}, storage)
-		
+
+		val keeper1 = StorageKeeper(assistant, errorHandler, 1.seconds, storage, 1.seconds)
 		assertNotNull(keeper1.get(1))
-		
+
 		var saved = false
-		val keeper2 = StorageKeeper<Int, TestEntity, TestEntity, TestEntity>(
-			assistant, 1.seconds, 1.seconds,
-			object : ErrorHandler {
-				override fun handleError(message: String, error: Throwable?) {}
-			},
+		val keeper2 = StorageKeeper<Int, TestEntity>(
+			assistant, errorHandler, 1.seconds,
 			load = { TestEntity(it) },
 			save = { _, _ -> saved = true },
-			dispose = { _, _ -> }
+			free = { _, _ -> }
 		)
-		
 		keeper2.get(2)
 		keeper2.flush()
 		assertTrue(saved)
-		
-		// Test handleError delegation
-		val errors = mutableListOf<String>()
-		val errorHandler = object : ErrorHandler {
-			override fun handleError(message: String, error: Throwable?) {
-				errors.add(message)
-			}
-		}
-		val keeper3 = StorageKeeper<Int, TestEntity, TestEntity, TestEntity>(
-			assistant, 1.seconds, 1.seconds,
-			errorHandler,
-			load = { TestEntity(it) },
-			save = { _, _ -> throw RuntimeException("save fail") },
-			dispose = { _, _ -> }
-		)
-		keeper3.get(3)
-		keeper3.flush()
-		assertEquals(1, errors.size)
-		assertTrue(errors[0].contains("save failed"))
 	}
-	
+
+	@Test
+	fun `test invalid durations`() {
+		assertFailsWith<IllegalArgumentException> {
+			StorageKeeper<Int, TestEntity>(assistant, errorHandler, (-1).seconds, { TestEntity(it) }, { _, _ -> }, { _, _ -> })
+		}
+		assertFailsWith<IllegalArgumentException> {
+			StorageKeeper<Int, TestEntity>(assistant, errorHandler, 1.seconds, { TestEntity(it) }, { _, _ -> }, { _, _ -> }, (-1).seconds)
+		}
+	}
+
 	@Test
 	fun `test get without hold`() {
-		val e = keeper.get(1)
-		assertNotNull(e)
-		// Should be scheduled for flush immediately
-		assertEquals(1, assistant.tasks.count { !it.cancelled })
+		assertNotNull(keeper.get(1))
+		assertEquals(1, assistant.active)
 	}
-	
+
 	@Test
-	fun `test entry not exist after compute`() {
-		val keeperWithMockMap = object : AbstractKeeper<Int, TestEntity, TestEntity, TestEntity>(assistant, 1.seconds) {
-			override fun load(id: Int) = TestEntity(id)
-			override fun save(id: Int, entity: TestEntity) {}
-			override fun free(id: Int, entity: TestEntity) {}
-			override fun handleError(message: String, error: Throwable?) {}
-		}
-		
-		val field = AbstractKeeper::class.java.getDeclaredField("entities").apply { isAccessible = true }
-		@Suppress("UNCHECKED_CAST")
-		field.get(keeperWithMockMap) as ConcurrentHashMap<Int, Any>
-		
-		val mockMap = object : ConcurrentHashMap<Int, Any>() {
-			override fun compute(key: Int, remappingFunction: java.util.function.BiFunction<in Int, in Any?, out Any?>): Any? {
-				return null
-			}
-		}
-		field.set(keeperWithMockMap, mockMap)
-		
-		val error = assertFailsWith<RuntimeException> {
-			keeperWithMockMap.get(1)
-		}
-		assertTrue(error.message!!.contains("compute failed"))
+	fun `test refused flush is reported`() {
+		assistant.refuse = true
+
+		assertNotNull(keeper.get(1))
+		assertEquals(1, errors.size)
+		assertTrue(errors.peek().first.contains("flush is not planned"))
+
+		assistant.refuse = false
+		keeper.get(1)
+		assertEquals(1, assistant.active, "Next access should plan the flush")
 	}
-	
-	@Test
-	fun `test entry state change to ABSENT after load failure`() {
-		val keeperWithAccess = object : AbstractKeeper<Int, TestEntity, TestEntity, TestEntity>(assistant, 1.seconds) {
-			val entitiesField = AbstractKeeper::class.java.getDeclaredField("entities").apply { isAccessible = true }
-			@Suppress("UNCHECKED_CAST")
-			val entitiesMap = entitiesField.get(this) as MutableMap<Int, Any>
-			
-			override fun load(id: Int): TestEntity {
-				throw RuntimeException("Load fail")
-			}
-			override fun save(id: Int, entity: TestEntity) {}
-			override fun free(id: Int, entity: TestEntity) {}
-			override fun handleError(message: String, error: Throwable?) {}
-		}
-		
-		assertFailsWith<RuntimeException> {
-			keeperWithAccess.get(1)
-		}
-		
-		// Map should be empty
-		assertTrue(keeperWithAccess.entitiesMap.isEmpty())
-	}
-	
+
 	@Test
 	fun `test release non-existent entry`() {
-		assertFailsWith<RuntimeException> {
-			keeper.release(999)
-		}
+		val error = assertFailsWith<IllegalStateException> { keeper.release(999) }
+		assertTrue(error.message!!.contains("does not exist"))
 	}
-	
+
 	@Test
 	fun `test touch non-existent entry`() {
 		assertNull(keeper.touch(999))
-	}
-
-	@Test
-	fun `test freeing state after awaitLatch`() {
-		// Специальный ассистент, который немедленно выполняет запланированные задачи.
-		// Это позволит doFlush завершиться до того, как t2 проснется.
-		val immediateAssistant = object : TemporalAssistant {
-			override val stopped = false
-			override fun schedule(delay: Duration, code: () -> Unit): AssistantTask {
-				code()
-				return AssistantTask.DUMMY
-			}
-			override fun repeat(delay: Duration, code: () -> Unit): AssistantTask = AssistantTask.DUMMY
-			override fun execute(code: () -> Unit): Boolean {
-				code()
-				return true
-			}
-			override fun charge(code: () -> Unit): AssistantTask { code(); return AssistantTask.DUMMY }
-		}
-
-		val storage = ControlledStorage()
-		val keeper = StorageKeeper<Int, TestEntity, TestEntity, TestEntity>(
-			assistant = immediateAssistant,
-			lifetime = 0.milliseconds,
-			loadLimit = 1.seconds,
-			errorHandler = object : ErrorHandler { override fun handleError(message: String, error: Throwable?) {} },
-			load = { storage.load(it) },
-			save = { _, _ -> },
-			dispose = { _, _ -> }
-		)
-
-		storage.loadBlock = CountDownLatch(1)
-		storage.onLoadStart = CountDownLatch(1)
-
-		val t1 = Thread { keeper.get(1) }
-		t1.start()
-		storage.onLoadStart.await()
-
-		val t2 = Thread { keeper.get(1) }
-		t2.start()
-
-		// Даем t2 зайти в awaitLatch
-		Thread.sleep(100)
-
-		storage.loadBlock.countDown()
-		// t1 продолжает. Внутри doGet он:
-		// 1. Ставит READY
-		// 2. Вызывает scheduleFlush
-		// 3. Наш immediateAssistant сразу запускает doFlush
-		// 4. doFlush переводит READY -> SAVING -> FREEING -> удаляет из карты
-		// 5. doFlush завершается
-		// 6. t1 выходит из synchronized и попадает в finally { loadLatch.countDown() }
-
-		t1.join()
-		t2.join()
-
-		// Если t2 сделал continue и пошел на второй круг, loadCount должен быть 2
-		assertEquals(2, storage.loadCount.get(), "Should have reloaded after seeing FREEING state")
+		assertNull(keeper.touchHold(999))
 	}
 
 	@Test
 	fun `test touch during loading`() {
-		storage.onLoadStart = CountDownLatch(1)
-		storage.loadBlock = CountDownLatch(1)
+		val load = startBlockedLoad()
 
-		val t1 = Thread { keeper.get(1) }
-		t1.start()
-
-		storage.onLoadStart.await()
-
-		// State is LOADING
 		assertNull(keeper.touch(1), "touch should return null during LOADING")
+		assertNull(keeper.touchHold(1), "touchHold should return null during LOADING")
 
 		storage.loadBlock.countDown()
-		t1.join()
+		load.join()
 
 		assertNotNull(keeper.touch(1), "touch should return entity after LOADING is finished")
 	}
@@ -741,26 +698,125 @@ class TestKeeper {
 	@Test
 	fun `test touch during freeing`() {
 		keeper.get(1)
-
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		storage.onFreeStart = CountDownLatch(1)
-		storage.freeBlock = CountDownLatch(1)
-
-		val flushThread = Thread { assistant.fireExisting() }
-		flushThread.start()
-
-		storage.onSaveStart.await()
-		storage.saveBlock.countDown()
-
-		storage.onFreeStart.await()
-		// State is FREEING
+		val flush = startBlockedFree()
 
 		assertNull(keeper.touch(1), "touch should return null during FREEING")
+		assertNull(keeper.touchHold(1), "touchHold should return null during FREEING")
 
 		storage.freeBlock.countDown()
-		flushThread.join()
+		flush.join()
+	}
+
+	@Test
+	fun `test touchCapture`() {
+		var called = 0
+		keeper.touchCapture(1) { called++ }
+		assertEquals(0, called)
+		assertEquals(0, storage.loadCount.get(), "touchCapture must not load")
+
+		keeper.get(1)
+		keeper.touchCapture(1) {
+			called++
+			assertEquals(0, assistant.active, "Entity should be held")
+		}
+		assertEquals(1, called)
+		assertEquals(1, assistant.active, "Entity should be released")
+	}
+
+	@Test
+	fun `test capture keeps block error`() {
+		val error = assertFailsWith<IllegalArgumentException> {
+			keeper.capture(1) {
+				keeper.release(1)
+				throw IllegalArgumentException("block")
+			}
+		}
+		assertEquals("block", error.message)
+		assertIs<IllegalStateException>(error.suppressed.single(), "Release error should be suppressed")
+	}
+
+	@Test
+	fun `test save`() {
+		storage.saveError = { if (it == 1) RuntimeException("IO") else null }
+		keeper.get(1)
+		keeper.hold(2)
+		keeper.get(3)
+
+		keeper.save()
+
+		assertEquals(3, storage.saveCount.get(), "Held entities are saved too, errors don't stop saving")
+		assertEquals(1, errors.size)
+		assertEquals(0, storage.freeCount.get())
+		assertEquals(3, listOf(1, 2, 3).count { keeper.touch(it) != null })
+
+		keeper.release(2)
+		assertTrue(keeper.flush().not(), "Entity 1 still fails to save")
+	}
+
+	@Test
+	fun `test save skips entries being loaded or saved`() {
+		val load = startBlockedLoad()
+		keeper.save()
+		val visited = mutableListOf<Int>()
+		keeper.forEach { id, _ -> visited.add(id) }
+		assertEquals(emptyList(), visited)
+		storage.loadBlock.countDown()
+		load.join()
+
+		val flush = startBlockedSave()
+		keeper.save()
+		assertEquals(1, storage.saveCount.get(), "Entity being saved should not be saved concurrently")
+		storage.saveBlock.countDown()
+		flush.join()
+	}
+
+	@Test
+	fun `test save skips entries being freed`() {
+		keeper.get(1)
+		val flush = startBlockedFree()
+
+		keeper.save()
+		val visited = mutableListOf<Int>()
+		keeper.forEachEntity { visited.add(it.id) }
+
+		assertEquals(1, storage.saveCount.get())
+		assertEquals(emptyList(), visited)
+
+		storage.freeBlock.countDown()
+		flush.join()
+	}
+
+	@Test
+	fun `test recursive access from load fails fast`() {
+		lateinit var keeper: StorageKeeper<Int, TestEntity>
+		keeper = StorageKeeper(
+			assistant, errorHandler, 1.seconds,
+			load = { keeper.get(it) },
+			save = { _, _ -> },
+			free = { _, _ -> },
+			loadLimit = 10.seconds,
+		)
+
+		val error = assertFailsWith<IllegalStateException> { keeper.get(1) }
+		assertTrue(error.cause!!.message!!.contains("recursive access during loading"), "Unexpected error: ${error.cause}")
+	}
+
+	@Test
+	fun `test recursive access from free fails fast`() {
+		lateinit var keeper: StorageKeeper<Int, TestEntity>
+		keeper = StorageKeeper(
+			assistant, errorHandler, 1.seconds,
+			load = { TestEntity(it) },
+			save = { _, _ -> },
+			free = { id, _ -> keeper.get(id) },
+			loadLimit = 10.seconds,
+		)
+
+		keeper.get(1)
+		assertTrue(keeper.flush())
+
+		assertEquals(1, errors.size)
+		assertTrue(errors.peek().first.contains("free failed"))
+		assertTrue(errors.peek().second!!.message!!.contains("recursive access during freeing"))
 	}
 }
-
-

@@ -23,26 +23,26 @@ class WorkerEventChannel<E : Any>(
 	errorHandler: ErrorHandler,
 	manyObserversPerType: Boolean,
 ) : ClearableEventChannel<E> {
-
+	
 	constructor(assistant: Assistant, emerger: EventEmerger<E>, errorHandler: ErrorHandler) : this(assistant, emerger, errorHandler, false)
-
+	
 	private val worker = Worker(assistant, errorHandler)
 	private val observers = EventObservers("WorkerEventChannel", emerger, errorHandler, manyObserversPerType)
-
+	
 	override fun <T : E> observeEvent(type: KClass<T>, fn: (T) -> Unit): Cancelable {
 		val observer = Observer(type, fn)
 		worker.execute { observers.add(observer) }
 		return observer
 	}
-
+	
 	override fun dispatchEvent(event: E) {
 		worker.defer { observers.deliver(event) }
 	}
-
+	
 	override fun clear() {
 		worker.execute { observers.clear() }
 	}
-
+	
 	@Suppress("UNCHECKED_CAST")
 	private inner class Observer<T : Any>(type: KClass<T>, fn: (T) -> Unit) : EventObservers.Observer(type, fn as (Any) -> Unit), Cancelable {
 		override fun cancel() {

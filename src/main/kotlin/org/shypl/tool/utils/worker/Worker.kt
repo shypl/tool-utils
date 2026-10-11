@@ -4,11 +4,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.shypl.tool.lang.alsoOnFalse
 import org.shypl.tool.lang.alsoOnTrue
 import org.shypl.tool.utils.ErrorHandler
-import org.shypl.tool.utils.fatal
-import org.shypl.tool.utils.handleCaughtError
-import org.shypl.tool.utils.logErrorFullSafety
 import org.shypl.tool.utils.assistant.Assistant
 import org.shypl.tool.utils.collections.ArrayQueue
+import org.shypl.tool.utils.fatal
+import org.shypl.tool.utils.handleCaughtError
+import org.shypl.tool.utils.handleErrorFullSafety
+import org.shypl.tool.utils.logErrorFullSafety
 
 /**
  * Runs tasks one at a time, in the order they were passed, on top of an [Assistant].
@@ -108,12 +109,12 @@ open class Worker(
 	fun release() {
 		val error = synchronized(lock) {
 			when {
-				!_working -> "Worker is not working"
+				!_working   -> "Worker is not working"
 				!accessible -> "Worker release on not owning thread"
-				holds == 0 -> "Worker excess release"
+				holds == 0  -> "Worker excess release"
 				--holds > 0 -> return
 				taskRunning -> return
-				else -> {
+				else        -> {
 					loseWorkingThread()
 					null
 				}
