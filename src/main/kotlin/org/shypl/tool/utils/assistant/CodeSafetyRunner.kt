@@ -1,8 +1,7 @@
 package org.shypl.tool.utils.assistant
 
 import org.shypl.tool.utils.ErrorHandler
-import org.shypl.tool.utils.fatal
-import org.shypl.tool.utils.markFatalErrorReported
+import org.shypl.tool.utils.handleCaughtError
 
 /**
  * Runs code protected by [errorHandler]:
@@ -41,14 +40,11 @@ internal class CodeSafetyRunner(
 			code()
 		}
 		catch (e: Throwable) {
-			if (e is InterruptedException) {
+			if (e is InterruptedException && assistant.stopped) {
 				Thread.currentThread().interrupt()
-				if (assistant.stopped) return
+				return
 			}
-			if (!e.fatal || markFatalErrorReported(e)) {
-				errorHandler.handleErrorFullSafety("Assistant run code uncaught error", e)
-			}
-			if (e.fatal) throw e
+			errorHandler.handleCaughtError("Assistant run code uncaught error", e)
 		}
 	}
 }

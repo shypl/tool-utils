@@ -3,11 +3,10 @@ package org.shypl.tool.utils.worker
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.shypl.tool.lang.alsoOnFalse
 import org.shypl.tool.lang.alsoOnTrue
-import org.shypl.tool.logging.Logging
-import org.shypl.tool.logging.ownLogger
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.fatal
-import org.shypl.tool.utils.markFatalErrorReported
+import org.shypl.tool.utils.handleCaughtError
+import org.shypl.tool.utils.logErrorFullSafety
 import org.shypl.tool.utils.assistant.Assistant
 import org.shypl.tool.utils.collections.ArrayQueue
 
@@ -198,38 +197,29 @@ open class Worker(
 	 */
 	@PublishedApi
 	internal fun catchRunTaskError(error: Throwable) {
-		if (error is InterruptedException) {
-			Thread.currentThread().interrupt()
-		}
-		
-		val nested: Boolean
-		synchronized(lock) {
-			nested = errorHandling
-			errorHandling = true
+		val nested = synchronized(lock) {
+			errorHandling.also { errorHandling = true }
 		}
 		
 		if (nested) {
 			// The error handler itself got here through this worker, reporting to it again may loop forever
-			try {
-				Logging.ownLogger().error("Worker run task uncaught error while handling another one", error)
+			if (error is InterruptedException) {
+				Thread.currentThread().interrupt()
 			}
-			catch (_: Throwable) {
-				System.err.println(
-					"Worker run task uncaught error while handling another one\n"
-						+ error.stackTraceToString().prependIndent(" ") + "\n"
-				)
+			logErrorFullSafety("Worker run task uncaught error while handling another one", error)
+			if (error.fatal) {
+				throw error
 			}
-		}
-		else if (!error.fatal || markFatalErrorReported(error)) {
-			errorHandler.handleErrorFullSafety("Worker run task uncaught error", error)
+			return
 		}
 		
-		synchronized(lock) {
-			errorHandling = false
+		try {
+			errorHandler.handleCaughtError("Worker run task uncaught error", error)
 		}
-		
-		if (error.fatal) {
-			throw error
+		finally {
+			synchronized(lock) {
+				errorHandling = false
+			}
 		}
 	}
 	

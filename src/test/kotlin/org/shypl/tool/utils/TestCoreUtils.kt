@@ -58,7 +58,7 @@ class TestCoreUtils {
 			handledError = error
 		}
 		
-		handler.protect("boom") {
+		handler.protect({ "boom" }) {
 			error("test")
 		}
 		
@@ -152,11 +152,11 @@ class TestCoreUtils {
 	fun testErrorHandlerProtect() {
 		var handled = false
 		val handler = ErrorHandler { _, _ -> handled = true }
-		handler.protect("no logic") {
+		handler.protect({ "no logic" }) {
 			// fine
 		}
 		assertFalse(handled)
-		handler.protect("error") {
+		handler.protect({ "error" }) {
 			error("fail")
 		}
 		assertTrue(handled)
@@ -167,7 +167,7 @@ class TestCoreUtils {
 		var handled: Throwable? = null
 		val handler = ErrorHandler { _, e -> handled = e }
 		
-		handler.protect("interrupted") {
+		handler.protect({ "interrupted" }) {
 			throw InterruptedException()
 		}
 		
