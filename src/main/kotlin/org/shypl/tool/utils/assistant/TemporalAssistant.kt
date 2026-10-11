@@ -1,6 +1,5 @@
 package org.shypl.tool.utils.assistant
 
-import org.shypl.tool.utils.Cancelable
 import kotlin.time.Duration
 
 interface TemporalAssistant : Assistant {
@@ -9,7 +8,7 @@ interface TemporalAssistant : Assistant {
 	 *
 	 * @throws IllegalArgumentException if [delay] is negative
 	 */
-	fun schedule(delay: Duration, code: () -> Unit): Cancelable
+	fun schedule(delay: Duration, code: () -> Unit): AssistantTask
 	
 	/**
 	 * Executes the given code repeatedly at a fixed rate until canceled, never inside this call (see [Assistant]).
@@ -20,5 +19,5 @@ interface TemporalAssistant : Assistant {
 	 *
 	 * @throws IllegalArgumentException if [delay] is not positive
 	 */
-	fun repeat(delay: Duration, code: () -> Unit): Cancelable
+	fun repeat(delay: Duration, code: () -> Unit): AssistantTask
 }

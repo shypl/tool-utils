@@ -1,6 +1,5 @@
 package org.shypl.tool.utils.assistant
 
-import org.shypl.tool.utils.Cancelable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -25,8 +24,9 @@ class TestExecutorAssistant {
 		val chargeLatch = CountDownLatch(1)
 		
 		try {
-			assistant.execute { executeLatch.countDown() }
+			assertTrue(assistant.execute { executeLatch.countDown() })
 			val cancelable = assistant.charge { chargeLatch.countDown() }
+			assertTrue(cancelable.scheduled)
 			
 			assertTrue(executeLatch.await(1, TimeUnit.SECONDS))
 			assertTrue(chargeLatch.await(1, TimeUnit.SECONDS))
@@ -48,8 +48,8 @@ class TestExecutorAssistant {
 		executor.shutdown()
 		assertTrue(assistant.stopped)
 		
-		assistant.execute { executed.set(true) }
-		assertSame(Cancelable.DUMMY, assistant.charge { executed.set(true) })
+		assertFalse(assistant.execute { executed.set(true) })
+		assertSame(AssistantTask.DUMMY, assistant.charge { executed.set(true) })
 		
 		assertTrue(executor.awaitTermination(1, TimeUnit.SECONDS))
 		assertFalse(executed.get())
@@ -63,7 +63,7 @@ class TestExecutorAssistant {
 		val repeatLatch = CountDownLatch(2)
 		
 		try {
-			assistant.schedule(1.milliseconds) { scheduleLatch.countDown() }
+			assertTrue(assistant.schedule(1.milliseconds) { scheduleLatch.countDown() }.scheduled)
 			val repeat = assistant.repeat(1.milliseconds) { repeatLatch.countDown() }
 			
 			assertTrue(scheduleLatch.await(1, TimeUnit.SECONDS))
@@ -89,8 +89,8 @@ class TestExecutorAssistant {
 		executor.shutdownNow()
 		assertTrue(assistant.stopped)
 		
-		assertSame(Cancelable.DUMMY, assistant.schedule(0.milliseconds) {})
-		assertSame(Cancelable.DUMMY, assistant.repeat(1.milliseconds) {})
+		assertSame(AssistantTask.DUMMY, assistant.schedule(0.milliseconds) {})
+		assertSame(AssistantTask.DUMMY, assistant.repeat(1.milliseconds) {})
 	}
 	
 	@Test

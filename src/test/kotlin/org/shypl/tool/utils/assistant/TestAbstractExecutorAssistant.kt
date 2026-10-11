@@ -1,8 +1,9 @@
 package org.shypl.tool.utils.assistant
 
-import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
+import org.shypl.tool.utils.worker.Worker
 import java.util.Collections
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -40,10 +41,11 @@ class TestAbstractExecutorAssistant {
 		try {
 			executor.execute { block.await() }
 			
-			assistant.execute {}
+			assertFalse(assistant.execute {})
 			val cancelable = assistant.charge {}
 			
-			assertSame(Cancelable.DUMMY, cancelable)
+			assertSame(AssistantTask.DUMMY, cancelable)
+			assertFalse(cancelable.scheduled)
 			assertEquals(2, handler.errors.size)
 			handler.errors.forEach {
 				assertEquals("Assistant code rejected", it.first)
@@ -67,7 +69,7 @@ class TestAbstractExecutorAssistant {
 		val handler = RecordingErrorHandler()
 		val assistant = ExecutorAssistant(executor, handler)
 		
-		assistant.execute {}
+		assertFalse(assistant.execute {})
 		assertTrue(assistant.stopped)
 		
 		assertTrue(handler.errors.isEmpty())
@@ -84,7 +86,7 @@ class TestAbstractExecutorAssistant {
 		val handler = RecordingErrorHandler()
 		val assistant = ExecutorAssistant(executor, handler)
 		
-		assertSame(Cancelable.DUMMY, assistant.charge {})
+		assertSame(AssistantTask.DUMMY, assistant.charge {})
 		assertTrue(handler.errors.isEmpty())
 	}
 	
@@ -99,7 +101,7 @@ class TestAbstractExecutorAssistant {
 		val handler = RecordingErrorHandler()
 		val assistant = ExecutorTemporalAssistant(executor, handler)
 		
-		assertSame(Cancelable.DUMMY, assistant.schedule(1.milliseconds) {})
+		assertSame(AssistantTask.DUMMY, assistant.schedule(1.milliseconds) {})
 		assertTrue(handler.errors.isEmpty())
 	}
 	
@@ -142,29 +144,83 @@ class TestAbstractExecutorAssistant {
 		}
 	}
 	
+	/** Runs every task inside the submitting call, violating the [Assistant] guarantee. */
+	private class InlineExecutor : AbstractExecutorService() {
+		override fun execute(command: Runnable) = command.run()
+		override fun shutdown() {}
+		override fun shutdownNow(): List<Runnable> = emptyList()
+		override fun isShutdown() = false
+		override fun isTerminated() = false
+		override fun awaitTermination(timeout: Long, unit: TimeUnit) = false
+	}
+	
 	@Test
 	fun testCodeRunInsideSubmittingCallIsDiscarded() {
-		val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, SynchronousQueue(), ThreadPoolExecutor.CallerRunsPolicy())
 		val handler = RecordingErrorHandler()
-		val assistant = ExecutorAssistant(executor, handler)
-		val block = CountDownLatch(1)
+		val assistant = ExecutorAssistant(InlineExecutor(), handler)
 		var executed = false
 		
-		try {
-			executor.execute { block.await() }
-			
-			assistant.execute { executed = true }
-			assistant.charge { executed = true }
-			
-			assertFalse(executed)
-			assertEquals(2, handler.errors.size)
-			handler.errors.forEach {
-				assertEquals("Assistant code discarded: executor ran it inside the submitting call", it.first)
+		assertFalse(assistant.execute { executed = true })
+		val task = assistant.charge { executed = true }
+		
+		assertSame(AssistantTask.DUMMY, task)
+		assertFalse(executed)
+		assertEquals(2, handler.errors.size)
+		handler.errors.forEach {
+			assertEquals("Assistant code discarded: executor ran it inside the submitting call", it.first)
+		}
+	}
+	
+	@Test
+	fun testWorkerOnInlineExecutorDoesNotHang() {
+		val handler = RecordingErrorHandler()
+		val worker = Worker(ExecutorAssistant(InlineExecutor(), handler), handler)
+		var executed = false
+		
+		worker.execute { executed = true }
+		
+		assertTrue(executed)
+		assertFalse(worker.working)
+		assertEquals(
+			listOf(
+				"Assistant code discarded: executor ran it inside the submitting call",
+				"Worker next step refused by assistant, 0 queued tasks discarded",
+			),
+			handler.errors.map { it.first }
+		)
+	}
+	
+	@Test
+	fun testLosingRejectionPoliciesAreNotAccepted() {
+		val policies = listOf(
+			ThreadPoolExecutor.DiscardPolicy(),
+			ThreadPoolExecutor.DiscardOldestPolicy(),
+			ThreadPoolExecutor.CallerRunsPolicy(),
+		)
+		for (policy in policies) {
+			val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, SynchronousQueue(), policy)
+			try {
+				assertFailsWith<IllegalArgumentException> { ExecutorAssistant(executor) { _, _ -> } }
+			}
+			finally {
+				executor.shutdownNow()
 			}
 		}
+		
+		val scheduled = ScheduledThreadPoolExecutor(1, ThreadPoolExecutor.DiscardPolicy())
+		try {
+			assertFailsWith<IllegalArgumentException> { ExecutorTemporalAssistant(scheduled) { _, _ -> } }
+		}
 		finally {
-			block.countDown()
-			executor.shutdownNow()
+			scheduled.shutdownNow()
+		}
+		
+		val abort = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, SynchronousQueue(), ThreadPoolExecutor.AbortPolicy())
+		try {
+			ExecutorAssistant(abort) { _, _ -> }
+		}
+		finally {
+			abort.shutdownNow()
 		}
 	}
 	

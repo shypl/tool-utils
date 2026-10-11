@@ -1,7 +1,5 @@
 package org.shypl.tool.utils
 
-import java.io.ByteArrayOutputStream
-import java.io.PrintStream
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.withLock
@@ -67,25 +65,11 @@ class TestCoreUtils {
 		assertEquals("boom", handledMessage)
 		assertNotNull(handledError)
 		
-		val originalErr = System.err
-		val errBuffer = ByteArrayOutputStream()
-		try {
-			System.setErr(PrintStream(errBuffer))
-			
-			val explodingHandler = ErrorHandler { _, _ ->
-				error("handle failed")
-			}
-			
-			explodingHandler.handleErrorFullSafety("message", IllegalStateException("source"))
+		// An error of the handler itself goes to the logger (System.err only if the logger fails too), never to the caller
+		val explodingHandler = ErrorHandler { _, _ ->
+			error("handle failed")
 		}
-		finally {
-			System.setErr(originalErr)
-		}
-		
-		val errText = errBuffer.toString()
-		assertTrue(errText.contains("Error on handle error after 'message'"))
-		assertTrue(errText.contains("Source cause"))
-		assertTrue(errText.contains("Handle cause"))
+		explodingHandler.handleErrorFullSafety("message", IllegalStateException("source"))
 	}
 	
 	@Test

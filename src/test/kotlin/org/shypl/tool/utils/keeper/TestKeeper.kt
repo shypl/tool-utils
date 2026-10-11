@@ -5,9 +5,9 @@ package org.shypl.tool.utils.keeper
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertNotNull
 import junit.framework.TestCase.assertTrue
-import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.TemporalAssistant
+import org.shypl.tool.utils.assistant.AssistantTask
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -33,26 +33,28 @@ class TestKeeper {
 		override val stopped = false
 		val tasks: BlockingQueue<Task> = LinkedBlockingQueue()
 		
-		class Task(val code: () -> Unit) : Cancelable {
+		class Task(val code: () -> Unit) : AssistantTask {
+			override val scheduled = true
 			@Volatile var cancelled = false
 			override fun cancel() {
 				cancelled = true
 			}
 		}
 		
-		override fun schedule(delay: Duration, code: () -> Unit): Cancelable {
+		override fun schedule(delay: Duration, code: () -> Unit): AssistantTask {
 			val task = Task(code)
 			tasks.add(task)
 			return task
 		}
 		
-		override fun repeat(delay: Duration, code: () -> Unit): Cancelable = Cancelable.DUMMY
-		override fun execute(code: () -> Unit) {
+		override fun repeat(delay: Duration, code: () -> Unit): AssistantTask = AssistantTask.DUMMY
+		override fun execute(code: () -> Unit): Boolean {
 			code()
+			return true
 		}
 		
-		override fun charge(code: () -> Unit): Cancelable {
-			code(); return Cancelable.DUMMY
+		override fun charge(code: () -> Unit): AssistantTask {
+			code(); return AssistantTask.DUMMY
 		}
 		
 		fun fireExisting() {
@@ -665,13 +667,16 @@ class TestKeeper {
 		// Это позволит doFlush завершиться до того, как t2 проснется.
 		val immediateAssistant = object : TemporalAssistant {
 			override val stopped = false
-			override fun schedule(delay: Duration, code: () -> Unit): Cancelable {
+			override fun schedule(delay: Duration, code: () -> Unit): AssistantTask {
 				code()
-				return Cancelable.DUMMY
+				return AssistantTask.DUMMY
 			}
-			override fun repeat(delay: Duration, code: () -> Unit): Cancelable = Cancelable.DUMMY
-			override fun execute(code: () -> Unit) = code()
-			override fun charge(code: () -> Unit): Cancelable { code(); return Cancelable.DUMMY }
+			override fun repeat(delay: Duration, code: () -> Unit): AssistantTask = AssistantTask.DUMMY
+			override fun execute(code: () -> Unit): Boolean {
+				code()
+				return true
+			}
+			override fun charge(code: () -> Unit): AssistantTask { code(); return AssistantTask.DUMMY }
 		}
 
 		val storage = ControlledStorage()

@@ -2,6 +2,7 @@ package org.shypl.tool.utils.worker
 
 import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.assistant.Assistant
+import org.shypl.tool.utils.assistant.AssistantTask
 import java.util.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -22,13 +23,14 @@ class TestLivingWorker {
 		override val stopped = false
 		val tasks = Collections.synchronizedList(mutableListOf<() -> Unit>())
 		
-		override fun execute(code: () -> Unit) {
+		override fun execute(code: () -> Unit): Boolean {
 			tasks.add(code)
+			return true
 		}
 		
-		override fun charge(code: () -> Unit): Cancelable {
+		override fun charge(code: () -> Unit): AssistantTask {
 			tasks.add(code)
-			return Cancelable.DUMMY
+			return AssistantTask.DUMMY
 		}
 		
 		fun runNext() {
@@ -138,13 +140,14 @@ class TestLivingWorker {
 		val pool = Executors.newFixedThreadPool(10)
 		val assistant = object : Assistant {
 			override val stopped = false
-			override fun execute(code: () -> Unit) {
+			override fun execute(code: () -> Unit): Boolean {
 				pool.execute(code)
+				return true
 			}
 			
-			override fun charge(code: () -> Unit): Cancelable {
+			override fun charge(code: () -> Unit): AssistantTask {
 				pool.execute(code)
-				return Cancelable.DUMMY
+				return AssistantTask.DUMMY
 			}
 		}
 		
@@ -193,13 +196,14 @@ class TestLivingWorker {
 		val pool = Executors.newSingleThreadExecutor()
 		val assistant = object : Assistant {
 			override val stopped = false
-			override fun execute(code: () -> Unit) {
+			override fun execute(code: () -> Unit): Boolean {
 				pool.execute(code)
+				return true
 			}
 			
-			override fun charge(code: () -> Unit): Cancelable {
+			override fun charge(code: () -> Unit): AssistantTask {
 				pool.execute(code)
-				return Cancelable.DUMMY
+				return AssistantTask.DUMMY
 			}
 		}
 		val worker = LivingWorker(assistant) { _, _ -> }
@@ -298,13 +302,14 @@ class TestLivingWorker {
 		val pool = Executors.newFixedThreadPool(10)
 		val assistant = object : Assistant {
 			override val stopped = false
-			override fun execute(code: () -> Unit) {
+			override fun execute(code: () -> Unit): Boolean {
 				pool.execute(code)
+				return true
 			}
 			
-			override fun charge(code: () -> Unit): Cancelable {
+			override fun charge(code: () -> Unit): AssistantTask {
 				pool.execute(code)
-				return Cancelable.DUMMY
+				return AssistantTask.DUMMY
 			}
 		}
 		val worker = LivingWorker(assistant) { _, _ -> }
@@ -517,14 +522,12 @@ class TestLivingWorker {
 		worker.capture()
 		worker.executeOnLive { counter.incrementAndGet() }
 		
-		worker.die() // execute(::die) queued after task
+		worker.die() // called on the working thread: dies at once
+		assertFalse(worker.alive)
 		worker.release() // schedules nextTaskFn
 		
 		assertEquals(1, assistant.tasks.size)
 		assistant.runNext() // runs executeOnLive task, but it checks alive again
 		assertEquals(0, counter.get(), "Task should not run because worker died while it was in queue")
-		
-		assistant.runNext() // runs die task
-		assertFalse(worker.alive)
 	}
 }

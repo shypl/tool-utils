@@ -1,27 +1,31 @@
 package org.shypl.tool.utils.assistant
 
-import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
-import org.shypl.tool.utils.asCancelable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 
 /**
  * Executes code on [executor], routing its uncaught errors to [errorHandler].
  *
  * The [Assistant] guarantee (code never runs inside the call) is provided by the [executor], so it must never run
  * tasks on the submitting thread inside `execute` / `submit` / `schedule`: no direct (same-thread) executors and no
- * [java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy] or similar rejection handlers. Standard
- * [java.util.concurrent.Executors] factories meet this, including zero delays of a [java.util.concurrent.ScheduledExecutorService].
- * If the [executor] still runs a task inside the submitting call, the code is not run and the violation is reported
- * to [errorHandler].
+ * [ThreadPoolExecutor.CallerRunsPolicy] or similar rejection handlers. Standard [java.util.concurrent.Executors]
+ * factories meet this, including zero delays of a [java.util.concurrent.ScheduledExecutorService].
+ * If the [executor] still runs a task inside the submitting call, the code is not run, the violation is reported
+ * to [errorHandler], and the code is discarded ([execute] returns `false`, the other methods return [AssistantTask.DUMMY]).
  *
  * The [executor] must reject tasks it can't accept by throwing [java.util.concurrent.RejectedExecutionException], as the
- * default [java.util.concurrent.ThreadPoolExecutor.AbortPolicy] does. Code rejected this way is discarded and the rejection
+ * default [ThreadPoolExecutor.AbortPolicy] does. Code rejected this way is discarded the same way and the rejection
  * is reported to [errorHandler], unless it is caused by the [executor] shutdown. Policies that silently drop tasks
- * ([java.util.concurrent.ThreadPoolExecutor.DiscardPolicy], [java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy])
- * lose code without any report, and [charge] then returns a [Cancelable] of code that never runs.
+ * ([ThreadPoolExecutor.DiscardPolicy], [ThreadPoolExecutor.DiscardOldestPolicy]) lose code without any report, while
+ * [execute] returns `true` and [charge] returns a scheduled [AssistantTask].
+ *
+ * The constructor throws an [IllegalArgumentException] if the [executor] is a [ThreadPoolExecutor] (including
+ * [java.util.concurrent.ScheduledThreadPoolExecutor]) with [ThreadPoolExecutor.DiscardPolicy],
+ * [ThreadPoolExecutor.DiscardOldestPolicy] or [ThreadPoolExecutor.CallerRunsPolicy]. Other executors, custom
+ * rejection handlers and a policy changed after construction are not checked.
  *
  * Errors thrown by the code are reported to [errorHandler]. An [InterruptedException] restores the interrupt status of
  * the thread and is not reported once the assistant is [stopped]. A [VirtualMachineError] (except [StackOverflowError])
@@ -47,37 +51,51 @@ abstract class AbstractExecutorAssistant<E : ExecutorService>(
 	override val stopped: Boolean
 		get() = executor.isShutdown
 	
-	override fun execute(code: () -> Unit) {
-		if (stopped) return
-		val runner = CodeSafetyRunner(code, this, errorHandler)
-		try {
-			executor.execute(runner)
-		}
-		catch (e: RejectedExecutionException) {
-			handleRejection(e)
-		}
-		finally {
-			runner.submitted()
+	init {
+		if (executor is ThreadPoolExecutor) {
+			val policy = executor.rejectedExecutionHandler
+			require(policy !is ThreadPoolExecutor.DiscardPolicy && policy !is ThreadPoolExecutor.DiscardOldestPolicy && policy !is ThreadPoolExecutor.CallerRunsPolicy) {
+				"Executor rejection policy ${policy.javaClass.name} loses code or runs it inside the submitting call"
+			}
 		}
 	}
 	
-	override fun charge(code: () -> Unit): Cancelable {
+	override fun execute(code: () -> Unit): Boolean {
+		if (!stopped) {
+			val runner = CodeSafetyRunner(code, this, errorHandler)
+			try {
+				executor.execute(runner)
+				return !runner.discarded
+			}
+			catch (e: RejectedExecutionException) {
+				handleRejection(e)
+			}
+			finally {
+				runner.submitted()
+			}
+		}
+		return false
+	}
+	
+	override fun charge(code: () -> Unit): AssistantTask {
 		return submit(code) { executor.submit(it) }
 	}
 	
-	protected fun submit(code: () -> Unit, action: (Runnable) -> Future<*>): Cancelable {
-		if (stopped) return Cancelable.DUMMY
-		val runner = CodeSafetyRunner(code, this, errorHandler)
-		return try {
-			action(runner).asCancelable()
+	protected fun submit(code: () -> Unit, action: (Runnable) -> Future<*>): AssistantTask {
+		if (!stopped) {
+			val runner = CodeSafetyRunner(code, this, errorHandler)
+			try {
+				val future = action(runner)
+				if (!runner.discarded) return FutureAssistantTask(future)
+			}
+			catch (e: RejectedExecutionException) {
+				handleRejection(e)
+			}
+			finally {
+				runner.submitted()
+			}
 		}
-		catch (e: RejectedExecutionException) {
-			handleRejection(e)
-			Cancelable.DUMMY
-		}
-		finally {
-			runner.submitted()
-		}
+		return AssistantTask.DUMMY
 	}
 	
 	private fun handleRejection(error: RejectedExecutionException) {

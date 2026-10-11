@@ -1,7 +1,5 @@
 package org.shypl.tool.utils.assistant
 
-import org.shypl.tool.utils.Cancelable
-
 /**
  * Runs code deferred.
  *
@@ -28,11 +26,12 @@ import org.shypl.tool.utils.Cancelable
  * ## Other rules
  *
  * - Errors thrown by the code are not propagated to the caller, the implementation handles them itself.
- * - Once [stopped], an assistant discards all passed code: [execute] does nothing, the other methods return [Cancelable.DUMMY].
+ * - Once [stopped], an assistant discards all passed code: [execute] returns `false`, the other methods return
+ *   [AssistantTask.DUMMY].
  */
 interface Assistant {
 	/**
-	 * `true` once the assistant no longer accepts code: [execute] discards it and [charge] returns [Cancelable.DUMMY].
+	 * `true` once the assistant no longer accepts code: [execute] returns `false` and [charge] returns [AssistantTask.DUMMY].
 	 *
 	 * Code accepted before the stop is not guaranteed to run: it depends on the implementation and on how it was stopped
 	 * (see [AbstractExecutorAssistant] for executor-based ones).
@@ -41,11 +40,16 @@ interface Assistant {
 	
 	/**
 	 * Executes the given code deferred, never inside this call (see [Assistant]).
+	 *
+	 * Returns `true` if the code is accepted, `false` if it is discarded (the assistant is [stopped] or rejected it).
 	 */
-	fun execute(code: () -> Unit)
+	fun execute(code: () -> Unit): Boolean
 	
 	/**
-	 * Executes the given code deferred, never inside this call (see [Assistant]), and returns a [Cancelable] to cancel it.
+	 * Executes the given code deferred, never inside this call (see [Assistant]), and returns an [AssistantTask] to cancel it.
+	 *
+	 * If the code is discarded (the assistant is [stopped] or rejected it), returns [AssistantTask.DUMMY]
+	 * whose [AssistantTask.scheduled] is `false`.
 	 */
-	fun charge(code: () -> Unit): Cancelable
+	fun charge(code: () -> Unit): AssistantTask
 }

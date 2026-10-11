@@ -3,6 +3,7 @@ package org.shypl.tool.utils.worker
 import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
+import org.shypl.tool.utils.assistant.AssistantTask
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -18,13 +19,14 @@ class TestWorker {
 		override val stopped = false
 		val tasks = Collections.synchronizedList(mutableListOf<() -> Unit>())
 
-		override fun execute(code: () -> Unit) {
+		override fun execute(code: () -> Unit): Boolean {
 			tasks.add(code)
+			return true
 		}
 
-		override fun charge(code: () -> Unit): Cancelable {
+		override fun charge(code: () -> Unit): AssistantTask {
 			tasks.add(code)
-			return Cancelable.DUMMY
+			return AssistantTask.DUMMY
 		}
 
 		fun runNext() {
@@ -120,12 +122,13 @@ class TestWorker {
 		// Use a real assistant (simple one)
 		val assistant = object : Assistant {
 			override val stopped = false
-			override fun execute(code: () -> Unit) {
+			override fun execute(code: () -> Unit): Boolean {
 				Thread { code() }.start()
+				return true
 			}
-			override fun charge(code: () -> Unit): Cancelable {
+			override fun charge(code: () -> Unit): AssistantTask {
 				execute(code)
-				return Cancelable.DUMMY
+				return AssistantTask.DUMMY
 			}
 		}
 		

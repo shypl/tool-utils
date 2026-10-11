@@ -3,10 +3,16 @@ package org.shypl.tool.utils.worker
 import org.shypl.tool.lang.alsoOnTrue
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
-import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
 
+/**
+ * A [Worker] whose `*OnLive` methods run code only while it is [alive]. The inherited [Worker] methods are not affected.
+ *
+ * [die] takes effect at once if the worker is not working or is called on the working thread, otherwise it is queued
+ * and takes effect after all previously passed tasks. A stopped assistant does not kill the worker, but a queued [die]
+ * is discarded with the other queued tasks.
+ */
 class LivingWorker(
 	assistant: Assistant,
 	errorHandler: ErrorHandler,
@@ -26,7 +32,6 @@ class LivingWorker(
 			}
 		}
 	}
-	
 	
 	inline fun accessOnLive(action: () -> Unit): Boolean {
 		return (alive && accessible).alsoOnTrue {
@@ -137,22 +142,21 @@ class LivingWorker(
 		}
 	}
 	
+	/**
+	 * Executes the [task] as [executeOnLive] does and returns its result, or throws its error.
+	 *
+	 * Cancellation of the coroutine skips the task if it has not started yet. If the worker is dead (at the call or when
+	 * the task starts) or the task is discarded because the assistant is stopped, an [IllegalStateException] is thrown.
+	 */
 	suspend inline fun <R> suspendExecuteOnLive(crossinline task: () -> R): R {
-		return suspendCoroutine { continuation ->
+		return suspendCancellableCoroutine { continuation ->
 			if (alive) {
-				execute {
-					if (alive) {
-						try {
-							continuation.resume(task())
-						}
-						catch (e: Throwable) {
-							continuation.resumeWithException(e)
-						}
+				execute(object : ContinuationTask<R>(continuation) {
+					override fun run(): R {
+						check(alive) { "Worker is dead" }
+						return task()
 					}
-					else {
-						continuation.resumeWithException(IllegalStateException("Worker is dead"))
-					}
-				}
+				})
 			}
 			else {
 				continuation.resumeWithException(IllegalStateException("Worker is dead"))

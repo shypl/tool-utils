@@ -1,6 +1,5 @@
 package org.shypl.tool.utils.assistant
 
-import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -26,13 +25,13 @@ open class ExecutorTemporalAssistant(
 	errorHandler: ErrorHandler,
 ) : AbstractExecutorAssistant<ScheduledExecutorService>(executor, errorHandler), TemporalAssistant {
 	
-	override fun schedule(delay: Duration, code: () -> Unit): Cancelable {
+	override fun schedule(delay: Duration, code: () -> Unit): AssistantTask {
 		require(delay >= Duration.ZERO)
 		
 		return submit(code) { executor.schedule(it, delay.inWholeNanoseconds, TimeUnit.NANOSECONDS) }
 	}
 	
-	override fun repeat(delay: Duration, code: () -> Unit): Cancelable {
+	override fun repeat(delay: Duration, code: () -> Unit): AssistantTask {
 		require(delay > Duration.ZERO)
 		
 		val n = delay.inWholeNanoseconds

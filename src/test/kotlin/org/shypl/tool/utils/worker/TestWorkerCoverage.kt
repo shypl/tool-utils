@@ -3,6 +3,7 @@ package org.shypl.tool.utils.worker
 import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
+import org.shypl.tool.utils.assistant.AssistantTask
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,13 +21,14 @@ class TestWorkerCoverage {
     private class MockAssistant : Assistant {
         override val stopped = false
         val tasks = mutableListOf<() -> Unit>()
-        override fun execute(code: () -> Unit) {
+        override fun execute(code: () -> Unit): Boolean {
             tasks.add(code)
+            return true
         }
 
-        override fun charge(code: () -> Unit): Cancelable {
+        override fun charge(code: () -> Unit): AssistantTask {
             tasks.add(code)
-            return Cancelable.DUMMY
+            return AssistantTask.DUMMY
         }
         
         fun runAll() {

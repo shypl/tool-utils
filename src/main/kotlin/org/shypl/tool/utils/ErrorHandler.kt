@@ -1,5 +1,8 @@
 package org.shypl.tool.utils
 
+import org.shypl.tool.logging.Logging
+import org.shypl.tool.logging.ownLogger
+
 fun interface ErrorHandler {
 	fun handleError(message: String, error: Throwable?)
 	
@@ -8,11 +11,15 @@ fun interface ErrorHandler {
 			handleError(message, error)
 		}
 		catch (e: Throwable) {
-			System.err.println(
-				"Error on handle error after '$message'\n"
-					+ (error?.let { "> Source cause:\n" + it.stackTraceToString().prependIndent(" ") + "\n" } ?: "")
-					+ "> Handle cause:\n" + e.stackTraceToString().prependIndent(" ") + "\n"
-			)
+			val m = "Error on handle error after '$message'" + (error?.let { "\n> Source cause:\n" + it.stackTraceToString().prependIndent(" ") } ?: "")
+			try {
+				Logging.ownLogger().error(m, e)
+			}
+			catch (_: Throwable) {
+				System.err.println(
+					m + "\n> Handle cause:\n" + e.stackTraceToString().prependIndent(" ")
+				)
+			}
 		}
 	}
 }
