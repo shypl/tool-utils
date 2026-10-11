@@ -257,7 +257,7 @@ class TestWorkerContract {
 
 		assistant.stopped = true
 
-		// Not working: the task runs inside the call, scheduling the next step reports the stop
+		// Not working: the task runs inside the call, the queue is empty, so the assistant is not involved
 		worker.execute { counter.incrementAndGet() }
 		assertEquals(1, counter.get())
 		assertFalse(worker.working)
@@ -271,11 +271,15 @@ class TestWorkerContract {
 		assertEquals(2, counter.get())
 		assertFalse(worker.working)
 
+		// Queued while captured: discarded with a report on release
+		assertTrue(worker.withCapture { worker.execute { counter.incrementAndGet() } })
+		assertEquals(2, counter.get())
+		assertFalse(worker.working)
+
 		assertEquals(
 			listOf(
-				"Worker next step refused by assistant, it is stopped, 0 queued tasks discarded",
 				"Worker next step refused by assistant, it is stopped, 1 queued tasks discarded",
-				"Worker next step refused by assistant, it is stopped, 0 queued tasks discarded",
+				"Worker next step refused by assistant, it is stopped, 1 queued tasks discarded",
 			),
 			errorHandler.messages
 		)
@@ -298,7 +302,7 @@ class TestWorkerContract {
 			// Not working: runs inside the call
 			assertEquals(1, worker.suspendExecute { 1 })
 		}
-		assertEquals(2, errorHandler.errors.size)
+		assertEquals(1, errorHandler.errors.size)
 	}
 
 	@Test
@@ -308,11 +312,12 @@ class TestWorkerContract {
 		val worker = LivingWorker(assistant, errorHandler)
 
 		assertTrue(worker.capture())
+		worker.execute { }
 		assistant.stopped = true
 		worker.release()
 
 		assertTrue(worker.alive)
-		assertEquals(listOf("Worker next step refused by assistant, it is stopped, 0 queued tasks discarded"), errorHandler.messages)
+		assertEquals(listOf("Worker next step refused by assistant, it is stopped, 1 queued tasks discarded"), errorHandler.messages)
 
 		worker.die()
 		assertFalse(worker.alive)

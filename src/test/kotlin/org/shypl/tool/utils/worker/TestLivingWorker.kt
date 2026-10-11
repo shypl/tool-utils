@@ -120,13 +120,14 @@ class TestLivingWorker {
 		assertEquals(1, counter.get())
 		
 		// 2. Not accessible, worker busy -> queue
-		worker.capture()
+		worker.defer { }
 		worker.accessOrExecuteOnLive { counter.incrementAndGet() }
 		assertEquals(1, counter.get(), "Should be queued")
-		
-		worker.release()
-		assistant.runNext()
+
+		assistant.runNext() // the deferred task
+		assistant.runNext() // the queued one
 		assertEquals(2, counter.get())
+		assertFalse(worker.working)
 		
 		// 3. Accessible -> run immediately
 		worker.withCaptureOnLive {
@@ -277,21 +278,18 @@ class TestLivingWorker {
 		// Task is queued because worker is captured
 		assertEquals(0, assistant.tasks.size, "Should be queued in worker, not assistant yet")
 		
+		// Captured on this thread: dies immediately
 		worker.die()
-		// die() called when busy -> execute(::die) scheduled
-		// NO, die() calls execute(::die) which goes to queue.
-		
-		worker.release()
-		// release calls scheduleNextTask()
-		assertEquals(1, assistant.tasks.size)
-		
-		assistant.runNext() // runs die() task
 		assertFalse(worker.alive)
-		
-		// nextTaskFn scheduled again
+
+		worker.release()
+		// release schedules the queued task
 		assertEquals(1, assistant.tasks.size)
+
 		assistant.runNext() // runs the suspended task
-		
+		assertEquals(0, assistant.tasks.size)
+		assertFalse(worker.working)
+
 		assertTrue(resultLatch.await(1, TimeUnit.SECONDS))
 		assertTrue(error is IllegalStateException, "Should fail because worker died while task was in queue")
 		assertEquals("Worker is dead", error?.message)

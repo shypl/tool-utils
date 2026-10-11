@@ -39,6 +39,20 @@ inline fun ErrorHandler.protect(message: String, code: () -> Unit) {
 	}
 }
 
+/**
+ * Runs [code] as [protect] does, but a [fatal] error is rethrown after being reported (once per thread, see [markFatalErrorReported]).
+ */
+internal inline fun ErrorHandler.protectExceptFatal(message: () -> String, code: () -> Unit) {
+	try {
+		code()
+	}
+	catch (e: Throwable) {
+		if (e is InterruptedException) Thread.currentThread().interrupt()
+		if (!e.fatal || markFatalErrorReported(e)) handleErrorFullSafety(message(), e)
+		if (e.fatal) throw e
+	}
+}
+
 inline fun protect(code: () -> Unit, fail: (Throwable) -> Unit) {
 	try {
 		code()

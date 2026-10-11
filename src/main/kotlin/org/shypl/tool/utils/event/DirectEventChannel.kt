@@ -1,127 +1,69 @@
 package org.shypl.tool.utils.event
 
-import org.shypl.tool.lang.EMPTY_FUNCTION_1
-import org.shypl.tool.lang.clearAndEach
 import org.shypl.tool.utils.Cancelable
 import org.shypl.tool.utils.ErrorHandler
-import org.shypl.tool.utils.protect
-import java.util.*
 import kotlin.reflect.KClass
 
 /**
- * Not thread-safe EventChannel
+ * Not thread-safe [EventChannel], intended for single-threaded use (typically inside a [org.shypl.tool.utils.worker.Worker]).
+ *
+ * All calls (observe, cancel, dispatch, clear) are performed strictly in call order. A call made while another one
+ * is being performed (e.g. by an observer during an event delivery) is queued and performed after it,
+ * so an observer added or canceled during a delivery is not affected by it.
+ *
+ * Errors of observers are reported to the error handler. A fatal error is rethrown and discards the queued calls.
+ *
+ * @param manyObserversPerType optimizes canceling when many observers of the same type are expected (`false` by default).
  */
 class DirectEventChannel<E : Any>(
-	private val emerger: EventEmerger<E>,
-	private val errorHandler: ErrorHandler
+	emerger: EventEmerger<E>,
+	errorHandler: ErrorHandler,
+	manyObserversPerType: Boolean,
 ) : ClearableEventChannel<E> {
-	
-	private val observersMap = HashMap<KClass<out E>, Observers>()
-	private var deferredQueue: ArrayList<Deferred>? = null
-	@Volatile private var dispatching = false
-	
+
+	constructor(emerger: EventEmerger<E>, errorHandler: ErrorHandler) : this(emerger, errorHandler, false)
+
+	private val observers = EventObservers("DirectEventChannel", emerger, errorHandler, manyObserversPerType)
+	private val queue = ArrayDeque<() -> Unit>()
+	private var busy = false
+
 	override fun <T : E> observeEvent(type: KClass<T>, fn: (T) -> Unit): Cancelable {
-		return observersMap.getOrPut(type, this::Observers).add(fn)
+		val observer = Observer(type, fn)
+		perform { observers.add(observer) }
+		return observer
 	}
-	
+
 	override fun dispatchEvent(event: E) {
-		if (dispatching) {
-			defer(Deferred.Dispatch(this, event))
-		}
-		else {
-			dispatching = true
-			emerger.emerge(event::class).forEach {
-				observersMap[it]?.dispatch(event)
-			}
-			dispatching = false
-			
-			processDeferred()
-		}
+		perform { observers.deliver(event) }
 	}
-	
-	private fun defer(deferred: Deferred) {
-		var queue = deferredQueue
-		if (queue == null) {
-			queue = ArrayList()
-			deferredQueue = queue
-		}
-		queue.add(deferred)
-	}
-	
-	private fun processDeferred() {
-		val queue = deferredQueue
-		if (!queue.isNullOrEmpty()) {
-			queue.clearAndEach(Deferred::execute)
-		}
-		
-	}
-	
+
 	override fun clear() {
-		if (dispatching) {
-			defer(Deferred.Clear(this))
-		}
-		else {
-			observersMap.values.forEach { it.clear() }
-		}
+		perform { observers.clear() }
 	}
-	
-	private sealed interface Deferred {
-		
-		fun execute()
-		
-		class Dispatch<E : Any>(private val channel: DirectEventChannel<E>, private val event: E) : Deferred {
-			override fun execute() = channel.dispatchEvent(event)
+
+	private fun perform(action: () -> Unit) {
+		if (busy) {
+			queue.addLast(action)
+			return
 		}
-		
-		class Cancel(private val observer: DirectEventChannel<out Any>.Observer) : Deferred {
-			override fun execute() = observer.cancel()
-		}
-		
-		class Clear(private val channel: DirectEventChannel<*>) : Deferred {
-			override fun execute() = channel.clear()
-		}
-	}
-	
-	private inner class Observers {
-		private val observers = ArrayList<Observer>()
-		
-		fun <T : Any> add(receiver: (T) -> Unit): Cancelable {
-			@Suppress("UNCHECKED_CAST")
-			val r = Observer(receiver as (Any) -> Unit, observers)
-			observers.add(r)
-			return r
-		}
-		
-		fun dispatch(event: Any) {
-			observers.forEach {
-				errorHandler.protect("DirectEventChannel run code uncaught error") {
-					it.receive(event)
-				}
+		busy = true
+		try {
+			var next: (() -> Unit)? = action
+			while (next != null) {
+				next()
+				next = queue.removeFirstOrNull()
 			}
 		}
-		
-		fun clear() {
-			observers.clearAndEach { it.cancel() }
+		finally {
+			queue.clear()
+			busy = false
 		}
 	}
-	
-	private inner class Observer(
-		@Volatile private var fn: (Any) -> Unit,
-		@Volatile private var observers: MutableCollection<Observer>,
-	) : Cancelable {
+
+	@Suppress("UNCHECKED_CAST")
+	private inner class Observer<T : Any>(type: KClass<T>, fn: (T) -> Unit) : EventObservers.Observer(type, fn as (Any) -> Unit), Cancelable {
 		override fun cancel() {
-			if (dispatching) {
-				defer(Deferred.Cancel(this))
-			}
-			else {
-				observers.remove(this)
-				observers = Collections.emptyList()
-				fn = EMPTY_FUNCTION_1
-			}
-		}
-		
-		fun receive(event: Any) {
-			fn(event)
+			perform { observers.remove(this) }
 		}
 	}
 }

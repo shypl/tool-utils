@@ -1,51 +1,64 @@
 package org.shypl.tool.utils.event
 
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 import kotlin.reflect.KClass
-import kotlin.reflect.full.isSubclassOf
-import kotlin.reflect.full.superclasses
 
 interface EventEmerger<E : Any> {
-	fun emerge(type: KClass<*>): Array<KClass<out E>>
-	
+	/**
+	 * Returns the observed types that receive an event of the [type], each type before its supertypes.
+	 * The result is immutable.
+	 */
+	fun emerge(type: KClass<*>): List<KClass<out E>>
+
+	/**
+	 * Only the exact class of the event.
+	 */
 	class Shallow<E : Any> : EventEmerger<E> {
-		private val map = ConcurrentHashMap<KClass<*>, Array<KClass<out E>>>()
-		
-		override fun emerge(type: KClass<*>): Array<KClass<out E>> {
-			return map.getOrPut(type) {
-				@Suppress("UNCHECKED_CAST")
-				arrayOf(type as KClass<out E>)
-			}
+		override fun emerge(type: KClass<*>): List<KClass<out E>> {
+			@Suppress("UNCHECKED_CAST")
+			return listOf(type as KClass<out E>)
 		}
 	}
-	
-	class Deep<E : Any>(private val type: KClass<E>) : EventEmerger<E> {
-		
-		private val map = ConcurrentHashMap<KClass<*>, Array<KClass<out E>>>()
-		
-		override fun emerge(type: KClass<*>): Array<KClass<out E>> {
-			return map.getOrPut(type) {
-				val list = LinkedHashSet<KClass<out E>>()
-				collectSuperClasses(type, list)
-				convertTypes(list)
-			}
+
+	/**
+	 * The class of the event and all its supertypes up to (and including) the root [type].
+	 * Types that are not subtypes of the root have no observed types.
+	 */
+	class Deep<E : Any>(type: KClass<E>) : EventEmerger<E> {
+
+		private val root = type.javaObjectType
+
+		// ClassValue does not prevent unloading of the event classes
+		private val cache = object : ClassValue<List<KClass<out E>>>() {
+			override fun computeValue(type: Class<*>): List<KClass<out E>> = collect(type)
 		}
-		
-		private fun collectSuperClasses(type: KClass<*>, target: MutableSet<KClass<out E>>) {
-			if (type.isSubclassOf(this.type)) {
+
+		override fun emerge(type: KClass<*>): List<KClass<out E>> {
+			return cache.get(type.javaObjectType)
+		}
+
+		private fun collect(type: Class<*>): List<KClass<out E>> {
+			val found = LinkedHashSet<Class<*>>()
+			collect(type, found)
+			if (found.isEmpty()) return emptyList()
+
+			// Each type goes after all its subtypes
+			val rest = found.toMutableList()
+			val result = ArrayList<KClass<out E>>(rest.size)
+			while (rest.isNotEmpty()) {
+				val next = rest.first { c -> rest.none { it !== c && c.isAssignableFrom(it) } }
+				rest.remove(next)
 				@Suppress("UNCHECKED_CAST")
-				target.add(type as KClass<out E>)
-				type.superclasses.forEach { collectSuperClasses(it, target) }
+				result.add(next.kotlin as KClass<out E>)
 			}
+			return Collections.unmodifiableList(result)
 		}
-		
-		private fun convertTypes(list: Collection<KClass<out E>>): Array<KClass<out E>> {
-			@Suppress("UNCHECKED_CAST")
-			return if (list.isEmpty()) (EMPTY as Array<KClass<out E>>) else list.toTypedArray()
-		}
-		
-		private companion object {
-			private val EMPTY = emptyArray<KClass<*>>()
+
+		private fun collect(type: Class<*>, target: MutableSet<Class<*>>) {
+			if (root.isAssignableFrom(type) && target.add(type)) {
+				type.superclass?.let { collect(it, target) }
+				type.interfaces.forEach { collect(it, target) }
+			}
 		}
 	}
 }

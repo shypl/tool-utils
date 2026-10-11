@@ -49,18 +49,17 @@ class TestWorker {
 		val worker = Worker(assistant, MockErrorHandler())
 		val counter = AtomicInteger(0)
 
-		worker.execute { counter.incrementAndGet() }
-		worker.execute { counter.incrementAndGet() }
+		worker.execute {
+			counter.incrementAndGet()
+			worker.execute { counter.incrementAndGet() }
+		}
 
 		assertEquals(1, counter.get(), "First task should run immediately")
 		assertEquals(1, assistant.tasks.size, "Second task should be scheduled")
 
 		assistant.runNext()
 		assertEquals(2, counter.get(), "Second task should run after assistant.runNext()")
-		assertEquals(1, assistant.tasks.size, "Should have nextTask scheduled")
-		
-		// One more for nextTask check
-		assistant.runNext() // nextTask finds nothing
+		// The queue is empty: the work ends without a separate step
 		assertEquals(0, assistant.tasks.size)
 		assertFalse(worker.working)
 	}

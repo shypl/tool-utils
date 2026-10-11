@@ -14,9 +14,9 @@ import org.shypl.tool.utils.collections.ArrayQueue
 /**
  * Runs tasks one at a time, in the order they were passed, on top of an [Assistant].
  *
- * - While the worker is working, every passed task is queued. Each next task, as well as the final "queue is empty,
- *   end the work" step, is run by a separate [Assistant.execute], so the worker never monopolizes a pool thread.
- *   Until that final step has run, the worker is [working].
+ * - While the worker is working, every passed task is queued. Each next task is run by a separate [Assistant.execute],
+ *   so the worker never monopolizes a pool thread. When a task (or a capture) ends with an empty queue, the work ends
+ *   right away, without involving the assistant.
  * - [execute] runs the task right inside the call only if the worker is not working, otherwise queues it.
  *   [defer] always queues it.
  * - [capture] / [release] ([withCapture]) give the calling thread access without a task: only if the worker is not
@@ -33,6 +33,7 @@ import org.shypl.tool.utils.collections.ArrayQueue
  * the worker has no special state for it. When [Assistant.execute] refuses the next step, the error is reported, the queued tasks are discarded
  * ([suspendExecute] fails with an [IllegalStateException]) and the worker stops working. Later calls behave as usual:
  * [execute] on a not working worker still runs the task inside the call, and every refused next step is reported again.
+ * Since the assistant is involved only when the queue is not empty, a stop is not noticed until a task is queued.
  * A stop that happens after the next step was accepted by the assistant is not detected: the worker stays [working] forever.
  */
 open class Worker(
@@ -264,6 +265,14 @@ open class Worker(
 	}
 	
 	private fun scheduleNextTask() {
+		synchronized(lock) {
+			if (queue.isEmpty()) {
+				// Nothing to run, end the work right away instead of a separate step
+				endWork()
+				_relaxed = true
+				return
+			}
+		}
 		val success = assistant.execute(nextTaskFn)
 		if (!success) {
 			// Only the current state is known, not the cause of the refusal

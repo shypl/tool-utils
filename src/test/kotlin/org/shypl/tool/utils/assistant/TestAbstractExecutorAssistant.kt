@@ -176,15 +176,20 @@ class TestAbstractExecutorAssistant {
 		val handler = RecordingErrorHandler()
 		val worker = Worker(ExecutorAssistant(InlineExecutor(), handler), handler)
 		var executed = false
-		
-		worker.execute { executed = true }
-		
+		var queued = false
+
+		worker.execute {
+			executed = true
+			worker.execute { queued = true }
+		}
+
 		assertTrue(executed)
+		assertFalse(queued)
 		assertFalse(worker.working)
 		assertEquals(
 			listOf(
 				"Assistant code discarded: executor ran it inside the submitting call",
-				"Worker next step refused by assistant, 0 queued tasks discarded",
+				"Worker next step refused by assistant, 1 queued tasks discarded",
 			),
 			handler.errors.map { it.first }
 		)

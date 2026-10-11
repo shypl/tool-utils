@@ -57,8 +57,7 @@ class TestWorkerCoverage {
         }
         
         assertTrue(run.get())
-        assertEquals(1, assistant.tasks.size) // nextTask after release
-        assistant.runAll()
+        assertEquals(0, assistant.tasks.size) // the queue is empty: no next step
         assertFalse(worker.working)
     }
 
@@ -74,8 +73,7 @@ class TestWorkerCoverage {
         // accessOrExecute - executes immediately if not working
         worker.accessOrExecute { run.incrementAndGet() }
         assertEquals(1, run.get())
-        assertEquals(1, assistant.tasks.size) // nextTask
-        assistant.runAll()
+        assertEquals(0, assistant.tasks.size) // the queue is empty: no next step
 
         // accessOrDefer - defers
         worker.accessOrDefer { run.incrementAndGet() }
