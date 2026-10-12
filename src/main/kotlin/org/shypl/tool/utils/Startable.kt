@@ -6,5 +6,4 @@ fun interface Startable {
 	companion object {
 		val DUMMY = Startable { null }
 	}
-	
 }

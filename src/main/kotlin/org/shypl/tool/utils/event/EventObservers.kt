@@ -1,7 +1,7 @@
 package org.shypl.tool.utils.event
 
 import org.shypl.tool.utils.ErrorHandler
-import org.shypl.tool.utils.protect
+import org.shypl.tool.utils.catching
 import kotlin.reflect.KClass
 
 /**
@@ -45,13 +45,13 @@ internal class EventObservers<E : Any>(
 	 */
 	fun deliver(event: E) {
 		var types = emptyList<KClass<out E>>()
-		errorHandler.protect({ "$name failed to emerge types of ${event.javaClass.name}" }) {
+		errorHandler.catching({ "$name failed to emerge types of ${event.javaClass.name}" }) {
 			types = emerger.emerge(event::class)
 		}
 		for (type in types) {
 			map[type]?.forEach {
 				val fn = it.fn ?: return@forEach
-				errorHandler.protect({ "$name observer uncaught error on ${event.javaClass.name}" }) {
+				errorHandler.catching({ "$name observer uncaught error on ${event.javaClass.name}" }) {
 					fn(event)
 				}
 			}

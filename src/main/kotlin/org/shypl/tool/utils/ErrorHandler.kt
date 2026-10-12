@@ -5,6 +5,24 @@ import org.shypl.tool.logging.ownLogger
 
 fun interface ErrorHandler {
 	fun handleError(message: String, error: Throwable?)
+	
+	companion object {
+		/**
+		 * Logs the [error] by the own logger, or prints it to [System.err] if the logger fails. Never throws.
+		 */
+		fun logErrorFullSafety(message: String, error: Throwable) {
+			try {
+				Logging.getLogger(ErrorHandler::class).error(message, error)
+			}
+			catch (_: Throwable) {
+				try {
+					System.err.println(message + "\n> Handle cause:\n" + error.stackTraceToString().prependIndent(" "))
+				}
+				catch (_: Throwable) {
+				}
+			}
+		}
+	}
 }
 
 /**
@@ -16,7 +34,7 @@ fun ErrorHandler.handleErrorFullSafety(message: String, error: Throwable? = null
 		handleError(message, error)
 	}
 	catch (e: Throwable) {
-		logErrorFullSafety(
+		ErrorHandler.logErrorFullSafety(
 			"Error on handle error after '$message'" + (error?.let { "\n> Source cause:\n" + it.stackTraceToString().prependIndent(" ") } ?: ""),
 			e
 		)
@@ -51,47 +69,12 @@ fun ErrorHandler.handleCaughtError(message: String, error: Throwable) {
  * and must not run code that may throw: it is called unprotected inside the `catch`, so an exception from it
  * escapes to the caller and the original error is lost.
  */
-inline fun ErrorHandler.protect(message: () -> String, code: () -> Unit) {
+inline fun ErrorHandler.catching(message: () -> String, code: () -> Unit) {
 	try {
 		code()
 	}
 	catch (e: Throwable) {
 		handleCaughtError(message(), e)
-	}
-}
-
-/**
- * Runs [code], passing any error it throws to [fail]; an error of [fail] itself goes to the logger
- * ([System.err] if the logger fails too). A [fatal] error is rethrown after [fail].
- */
-inline fun protect(code: () -> Unit, fail: (Throwable) -> Unit) {
-	try {
-		code()
-	}
-	catch (e: Throwable) {
-		try {
-			fail(e)
-		}
-		catch (n: Throwable) {
-			logErrorFullSafety("Nested error\n> Source cause:\n" + e.stackTraceToString().prependIndent(" "), n)
-		}
-		if (e.fatal) throw e
-	}
-}
-
-/**
- * Logs the [error] by the own logger, or prints it to [System.err] if the logger fails. Never throws.
- */
-fun logErrorFullSafety(message: String, error: Throwable) {
-	try {
-		Logging.ownLogger().error(message, error)
-	}
-	catch (_: Throwable) {
-		try {
-			System.err.println(message + "\n> Handle cause:\n" + error.stackTraceToString().prependIndent(" "))
-		}
-		catch (_: Throwable) {
-		}
 	}
 }
 

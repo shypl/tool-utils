@@ -21,7 +21,7 @@ class TestCoreUtils {
 		
 		val first = Cancelable { ++firstCanceled }
 		val second = Cancelable { ++secondCanceled }
-		val composite = Cancelable.composite(first, second)
+		val composite = CompositeCancelable(first, second)
 		
 		composite.cancel()
 		composite.cancel()
@@ -29,28 +29,22 @@ class TestCoreUtils {
 		assertEquals(1, firstCanceled)
 		assertEquals(1, secondCanceled)
 		
-		val mediator = MediatorCancelable()
-		mediator.assign(first)
-		mediator.cancel()
-		mediator.cancel()
+		val late = LateCancelable()
+		late.assign(first)
+		late.cancel()
+		late.cancel()
 		
 		assertEquals(2, firstCanceled)
 		
-		mediator.assign(second)
-		mediator.release()
-		mediator.cancel()
-		
-		assertEquals(1, secondCanceled)
-		
-		val closeable = first.asCloseable()
-		closeable.close()
-		assertEquals(3, firstCanceled)
+		// assign after cancel cancels the new target right away
+		late.assign(second)
+		assertEquals(2, secondCanceled)
 		
 		Cancelable.DUMMY.cancel()
 	}
 	
 	@Test
-	fun testErrorHandlerProtectAndFullSafety() {
+	fun testErrorHandlerCatchingAndFullSafety() {
 		var handledMessage: String? = null
 		var handledError: Throwable? = null
 		
@@ -59,7 +53,7 @@ class TestCoreUtils {
 			handledError = error
 		}
 		
-		handler.protect({ "boom" }) {
+		handler.catching({ "boom" }) {
 			error("test")
 		}
 		
@@ -119,49 +113,86 @@ class TestCoreUtils {
 	}
 
 	@Test
-	fun testCancelableMediatorAssignAndRelease() {
+	fun testLateAssignsOnce() {
 		var canceled = 0
-		val c1 = Cancelable { canceled += 1 }
-		val c2 = Cancelable { canceled += 2 }
-
-		val mediator = MediatorCancelable()
-		mediator.assign(c1)
-		mediator.assign(c2)
-
-		mediator.cancel()
-		assertEquals(2, canceled)
-
-		mediator.release()
-		mediator.cancel()
-		assertEquals(2, canceled)
+		val late = LateCancelable()
+		late.assign { canceled += 1 }
+		assertFailsWith<IllegalStateException> { late.assign { canceled += 2 } }
+		
+		late.cancel()
+		assertEquals(1, canceled)
+		
+		val preassigned = LateCancelable { canceled += 4 }
+		assertFailsWith<IllegalStateException> { preassigned.assign { canceled += 8 } }
+		preassigned.cancel()
+		assertEquals(5, canceled)
 	}
-
+	
+	@Test
+	fun testLateFiresOnce() {
+		var canceled = 0
+		val cancelable = LateCancelable(Cancelable { ++canceled })
+		cancelable.cancel()
+		cancelable.cancel()
+		assertEquals(1, canceled)
+		
+		var closed = 0
+		val closeable = LateCloseable()
+		closeable.close()
+		closeable.assign { ++closed }
+		closeable.close()
+		assertEquals(1, closed)
+		
+		var stopped = 0
+		val stoppable = LateStoppable()
+		stoppable.assign { stopped += 1 }
+		stoppable.stop()
+		stoppable.stop()
+		stoppable.assign { stopped += 2 }
+		assertEquals(3, stopped)
+	}
+	
+	@Test
+	fun testCompositeCloseableAndStoppable() {
+		var closed = 0
+		val closeable = CompositeCloseable(listOf(Closeable { ++closed }, Closeable { ++closed }))
+		closeable.close()
+		closeable.close()
+		assertEquals(2, closed)
+		
+		var stopped = 0
+		val stoppable = CompositeStoppable(Stoppable { ++stopped }, Stoppable { ++stopped })
+		stoppable.stop()
+		stoppable.stop()
+		assertEquals(2, stopped)
+	}
+	
 	@Test
 	fun testCompositeCancelableEmpty() {
-		val composite = Cancelable.composite()
+		val composite = CompositeCancelable()
 		composite.cancel()
 	}
 
 	@Test
-	fun testErrorHandlerProtect() {
+	fun testErrorHandlerCatching() {
 		var handled = false
 		val handler = ErrorHandler { _, _ -> handled = true }
-		handler.protect({ "no logic" }) {
+		handler.catching({ "no logic" }) {
 			// fine
 		}
 		assertFalse(handled)
-		handler.protect({ "error" }) {
+		handler.catching({ "error" }) {
 			error("fail")
 		}
 		assertTrue(handled)
 	}
 	
 	@Test
-	fun testErrorHandlerProtectRestoresInterrupt() {
+	fun testErrorHandlerCatchingRestoresInterrupt() {
 		var handled: Throwable? = null
 		val handler = ErrorHandler { _, e -> handled = e }
 		
-		handler.protect({ "interrupted" }) {
+		handler.catching({ "interrupted" }) {
 			throw InterruptedException()
 		}
 		
@@ -194,7 +225,7 @@ class TestCoreUtils {
 	@Test
 	fun testCompositeFiresAllTargetsOnceDespiteErrors() {
 		val fired = mutableListOf<Int>()
-		val composite = Cancelable.composite(
+		val composite = CompositeCancelable(
 			Cancelable { fired.add(1) },
 			Cancelable { fired.add(2); error("first") },
 			Cancelable { fired.add(3); error("second") },

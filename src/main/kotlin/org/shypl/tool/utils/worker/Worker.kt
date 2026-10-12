@@ -9,7 +9,6 @@ import org.shypl.tool.utils.collections.ArrayQueue
 import org.shypl.tool.utils.fatal
 import org.shypl.tool.utils.handleCaughtError
 import org.shypl.tool.utils.handleErrorFullSafety
-import org.shypl.tool.utils.logErrorFullSafety
 
 /**
  * Runs tasks one at a time, in the order they were passed, on top of an [Assistant].
@@ -207,7 +206,7 @@ open class Worker(
 			if (error is InterruptedException) {
 				Thread.currentThread().interrupt()
 			}
-			logErrorFullSafety("Worker run task uncaught error while handling another one", error)
+			ErrorHandler.logErrorFullSafety("Worker run task uncaught error while handling another one", error)
 			if (error.fatal) {
 				throw error
 			}

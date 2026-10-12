@@ -7,7 +7,7 @@ import org.shypl.tool.utils.assistant.TemporalAssistant
 import org.shypl.tool.utils.fatal
 import org.shypl.tool.utils.handleCaughtError
 import org.shypl.tool.utils.handleErrorFullSafety
-import org.shypl.tool.utils.protect
+import org.shypl.tool.utils.catching
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.Condition
 import java.util.concurrent.locks.ReentrantLock
@@ -486,7 +486,7 @@ class StorageKeeper<I : Any, E : Any>(
 
 	private fun cancelTimer(timer: Timer<I, E>) {
 		val task = timer.task ?: return
-		errorHandler.protect({ "Entry[${timer.entry.id}] flush cancel failed" }) { task.cancel() }
+		errorHandler.catching({ "Entry[${timer.entry.id}] flush cancel failed" }) { task.cancel() }
 	}
 
 	private fun expire(timer: Timer<I, E>) {
