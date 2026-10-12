@@ -78,8 +78,8 @@ class TestWorkerCoverage {
         // accessOrDefer - defers
         worker.accessOrDefer { run.incrementAndGet() }
         assertEquals(1, run.get()) // not yet
-        assertEquals(1, assistant.tasks.size) // execute (task)
-        assistant.runAll() // run task and nextTask
+        assertEquals(1, assistant.tasks.size) // the next step
+        assistant.runAll() // the next step runs the task
         assertEquals(2, run.get())
 
         // inside capture
@@ -115,10 +115,10 @@ class TestWorkerCoverage {
             override fun resumeWith(result: Result<Unit>) {}
         })
 
-        assistant.runAll()
-        
-        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        // the worker is not working: the task runs inside the call
+        assertEquals(0, latch.count)
         assertEquals(42, result.get())
+        assertEquals(0, assistant.tasks.size)
     }
     
     @Test

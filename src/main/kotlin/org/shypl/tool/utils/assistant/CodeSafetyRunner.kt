@@ -10,9 +10,7 @@ import org.shypl.tool.utils.handleErrorFullSafety
  *   (inside the submitting call), the code is discarded ([discarded] becomes `true`) and the violation is reported;
  * - an [InterruptedException] restores the interrupt status of the thread; it is not reported if the [assistant]
  *   is already stopped, as it is an expected interruption on executor shutdown;
- * - a [VirtualMachineError] (except [StackOverflowError]) is reported (unless already reported on this thread, e.g. by
- *   a [org.shypl.tool.utils.worker.Worker]) and rethrown, as the JVM may be unable to continue: the executor stops
- *   a periodic task, and terminates the thread of a plain one.
+ * - any other error is reported and never reaches the executor, so a periodic task keeps running.
  */
 internal class CodeSafetyRunner(
 	private val code: () -> Unit,

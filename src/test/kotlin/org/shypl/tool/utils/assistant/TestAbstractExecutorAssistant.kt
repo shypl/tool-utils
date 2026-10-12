@@ -277,42 +277,12 @@ class TestAbstractExecutorAssistant {
 	}
 	
 	@Test
-	fun testVirtualMachineErrorIsRethrown() {
+	fun testVirtualMachineErrorIsReported() {
 		val handler = RecordingErrorHandler()
 		val error = OutOfMemoryError("test")
 		
-		assertSame(error, assertFailsWith<OutOfMemoryError> { runCode(false, handler) { throw error } })
+		runCode(false, handler) { throw error }
+		
 		assertSame(error, handler.errors.single().second)
-	}
-	
-	@Test
-	fun testStackOverflowErrorIsNotRethrown() {
-		val handler = RecordingErrorHandler()
-		
-		runCode(false, handler) { throw StackOverflowError() }
-		
-		assertIs<StackOverflowError>(handler.errors.single().second)
-	}
-	
-	@Test
-	fun testRepeatStopsOnVirtualMachineError() {
-		val executor = ScheduledThreadPoolExecutor(1)
-		val runs = AtomicInteger()
-		val reported = CountDownLatch(1)
-		val assistant = ExecutorTemporalAssistant(executor) { _, _ -> reported.countDown() }
-		
-		try {
-			assistant.repeat(1.milliseconds) {
-				runs.incrementAndGet()
-				throw OutOfMemoryError("test")
-			}
-			
-			assertTrue(reported.await(1, TimeUnit.SECONDS))
-			Thread.sleep(50)
-			assertEquals(1, runs.get())
-		}
-		finally {
-			executor.shutdownNow()
-		}
 	}
 }

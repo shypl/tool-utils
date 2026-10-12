@@ -11,7 +11,7 @@ interface EventEmerger<E : Any> {
 	fun emerge(type: KClass<*>): List<KClass<out E>>
 	
 	/**
-	 * Only the exact class of the event.
+	 * Only the exact class of the event. Event channels deliver by it directly, without calling [emerge].
 	 */
 	class Shallow<E : Any> : EventEmerger<E> {
 		override fun emerge(type: KClass<*>): List<KClass<out E>> {

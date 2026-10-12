@@ -39,6 +39,20 @@ class TestArrayObjectPool {
 	}
 
 	@Test
+	fun useReturnsInstanceOnNonLocalExit() {
+		val pool = ArrayObjectPool(3, Allocator(), tracking = true)
+
+		fun firstOrNull(): Int? {
+			pool.use { return it }
+		}
+		assertEquals(1, firstOrNull())
+		for (i in 0 until 3) {
+			pool.use { if (i == 1) break }
+		}
+		assertEquals(0, pool.outstanding, "The instance is returned on return and break")
+	}
+
+	@Test
 	fun capacity() {
 		val allocator = Allocator()
 		val pool = ArrayObjectPool(3, allocator)
@@ -285,7 +299,6 @@ class TestArrayObjectPool {
 		pool.close()
 
 		val expectedUses = tasks * times
-		val overflows = allocator.produces.get() - 8.coerceAtMost(allocator.produces.get())
 
 		assertEquals(expectedUses, uses.get(), "Uses")
 		assertEquals(allocator.produces.get(), allocator.disposes.get(), "Creates and disposes")

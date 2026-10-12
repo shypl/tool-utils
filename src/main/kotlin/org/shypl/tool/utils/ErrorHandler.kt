@@ -1,7 +1,6 @@
 package org.shypl.tool.utils
 
 import org.shypl.tool.logging.Logging
-import org.shypl.tool.logging.ownLogger
 
 fun interface ErrorHandler {
 	fun handleError(message: String, error: Throwable?)
@@ -42,28 +41,19 @@ fun ErrorHandler.handleErrorFullSafety(message: String, error: Throwable? = null
 }
 
 /**
- * `true` for errors after which the JVM may be unable to continue: a [VirtualMachineError] except [StackOverflowError].
- * Such errors are reported and rethrown rather than swallowed.
- */
-val Throwable.fatal: Boolean
-	get() = this is VirtualMachineError && this !is StackOverflowError
-
-/**
- * Handles an [error] caught by the caller:
- * - an [InterruptedException] restores the interrupt status of the current thread, so the interruption is not lost;
- * - the [error] is reported to [handleErrorFullSafety], a [fatal] one only once per thread, so the layers it is
- *   rethrown through (e.g. [org.shypl.tool.utils.worker.Worker] inside [org.shypl.tool.utils.assistant.Assistant] code)
- *   do not report it again;
- * - a [fatal] error is rethrown.
+ * Handles an [error] caught by the caller: reports it to [handleErrorFullSafety], an [InterruptedException] also
+ * restores the interrupt status of the current thread, so the interruption is not lost. Never throws.
+ *
+ * Any [Throwable] is handled the same way, [VirtualMachineError] too: reacting to it (e.g. halting the JVM) is
+ * up to the application, by its error handler or by `-XX:+ExitOnOutOfMemoryError`.
  */
 fun ErrorHandler.handleCaughtError(message: String, error: Throwable) {
 	if (error is InterruptedException) Thread.currentThread().interrupt()
-	if (!error.fatal || markFatalErrorReported(error)) handleErrorFullSafety(message, error)
-	if (error.fatal) throw error
+	handleErrorFullSafety(message, error)
 }
 
 /**
- * Runs [code], routing any error it throws to [handleCaughtError]: a [fatal] error is rethrown after being reported.
+ * Runs [code], routing any error it throws to [handleCaughtError]. Never throws, except an error of [message].
  *
  * The [message] is built only if an error occurs. It must only build a string (literals, templates of plain values)
  * and must not run code that may throw: it is called unprotected inside the `catch`, so an exception from it
@@ -76,15 +66,4 @@ inline fun ErrorHandler.catching(message: () -> String, code: () -> Unit) {
 	catch (e: Throwable) {
 		handleCaughtError(message(), e)
 	}
-}
-
-private val reportedFatalError = ThreadLocal<Throwable>()
-
-/**
- * Marks the [fatal] [error] as reported on the current thread. Returns `false` if it is already reported.
- */
-private fun markFatalErrorReported(error: Throwable): Boolean {
-	if (reportedFatalError.get() === error) return false
-	reportedFatalError.set(error)
-	return true
 }

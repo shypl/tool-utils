@@ -92,7 +92,7 @@ class TestKeeperConcurrent {
 		/** Holds a session lease, or releases the held one. */
 		SESSION,
 
-		/** Changes the entity through the session lease, sometimes commits. */
+		/** Changes the entity through the session lease. */
 		SESSION_CHANGE,
 		GET,
 		TOUCH,
@@ -203,11 +203,6 @@ class TestKeeperConcurrent {
 					Op.SESSION_CHANGE -> session?.let {
 						fixture.change(it.entity)
 						sessionChanges += 1
-						if (random.nextBoolean()) {
-							it.commit()
-							fixture.committed(sessionId, sessionChanges)
-							sessionChanges = 0
-						}
 					}
 
 					Op.GET            -> keeper.get(id).let { synchronized(it) { it.value } }
@@ -331,7 +326,7 @@ class TestKeeperConcurrent {
 	}
 
 	@Test
-	fun `test save returns after committed changes are saved`() {
+	fun `test save returns after released changes are saved`() {
 		val fixture = Fixture(100.microseconds)
 		val keeper = fixture.keeper
 		val ids = 4
@@ -350,14 +345,16 @@ class TestKeeperConcurrent {
 				repeat(1000) {
 					val id = random.nextInt(ids)
 					when (n % 4) {
-						// a session that changes and commits
-						0    -> keeper.hold(id).use { session ->
-							repeat(3) {
-								val value = synchronized(session.entity) { ++session.entity.value }
-								fixture.changes.incrementAndGet()
-								session.commit()
-								checkSaved(id, value)
+						// a lease with several changes
+						0    -> {
+							var value = 0
+							keeper.hold(id).use { lease ->
+								repeat(3) {
+									value = synchronized(lease.entity) { ++lease.entity.value }
+									fixture.changes.incrementAndGet()
+								}
 							}
+							checkSaved(id, value)
 						}
 
 						1    -> {
@@ -383,7 +380,7 @@ class TestKeeperConcurrent {
 	}
 
 	@Test
-	fun `test racing release and commit of one lease`() {
+	fun `test racing releases of one lease`() {
 		val fixture = Fixture(100.microseconds)
 		val keeper = fixture.keeper
 		val iterations = 2000
@@ -394,16 +391,12 @@ class TestKeeperConcurrent {
 
 		val lease = AtomicReference<Lease<Counter>>()
 
-		val racers = List(2) { n ->
+		val racers = List(2) {
 			Thread {
 				repeat(iterations) {
 					start.await()
 					try {
-						val l = lease.get()
-						if (n == 1 && ThreadLocalRandom.current().nextBoolean()) {
-							l.commit()
-						}
-						l.release()
+						lease.get().release()
 						released.incrementAndGet()
 					}
 					catch (_: IllegalStateException) {

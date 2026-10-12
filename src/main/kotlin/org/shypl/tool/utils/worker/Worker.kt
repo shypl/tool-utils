@@ -6,7 +6,6 @@ import org.shypl.tool.lang.alsoOnTrue
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.Assistant
 import org.shypl.tool.utils.collections.ArrayQueue
-import org.shypl.tool.utils.fatal
 import org.shypl.tool.utils.handleCaughtError
 import org.shypl.tool.utils.handleErrorFullSafety
 
@@ -24,9 +23,7 @@ import org.shypl.tool.utils.handleErrorFullSafety
  * - A task is done when it returns: coroutines or other asynchronous work it starts are not tracked by the worker.
  *
  * All errors are routed to the [errorHandler]: uncaught errors of tasks and actions (an [InterruptedException] restores
- * the interrupt status; a [VirtualMachineError] except [StackOverflowError] is reported and rethrown, the worker state
- * is cleaned up and the next step is scheduled anyway), unbalanced [release] calls, and tasks discarded because
- * the [assistant] is stopped.
+ * the interrupt status), unbalanced [release] calls, and tasks discarded because the [assistant] is stopped.
  *
  * Passing tasks to a worker whose [assistant] is stopped (or refuses code otherwise) is an error of the application, so
  * the worker has no special state for it. When [Assistant.execute] refuses the next step, the error is reported, the queued tasks are discarded
@@ -60,7 +57,8 @@ open class Worker(
 		get() = workingThread == defineCurrentThread()
 	
 	/**
-	 * `true` if the worker is not working, or the queue was empty when the current task started.
+	 * `true` if no task is queued: the worker is not working, or nothing was queued when the current task started
+	 * and nothing has been passed since.
 	 */
 	val relaxed: Boolean
 		get() = _relaxed
@@ -165,8 +163,7 @@ open class Worker(
 	 * Cancellation of the coroutine skips the task if it has not started yet. If the task is discarded because
 	 * the assistant refused the next step, an [IllegalStateException] is thrown.
 	 *
-	 * Errors of the [task] are thrown to the coroutine only, except a [VirtualMachineError] (but [StackOverflowError]),
-	 * which is also reported to the error handler and rethrown, as for any other task.
+	 * Errors of the [task] are thrown to the coroutine only.
 	 *
 	 * The coroutine is resumed from inside the task, so with an unconfined dispatcher its continuation runs inside
 	 * the worker. Blocking on the result inside a task of the same worker (e.g. `runBlocking`) is a deadlock.
@@ -192,8 +189,7 @@ open class Worker(
 	
 	/**
 	 * Handles an uncaught [error] of a task or an action, as [runTask] does: reports it to the error handler
-	 * (an [InterruptedException] restores the interrupt status) and rethrows it if it is a [VirtualMachineError]
-	 * except [StackOverflowError].
+	 * (an [InterruptedException] restores the interrupt status).
 	 */
 	@PublishedApi
 	internal fun catchRunTaskError(error: Throwable) {
@@ -207,9 +203,6 @@ open class Worker(
 				Thread.currentThread().interrupt()
 			}
 			ErrorHandler.logErrorFullSafety("Worker run task uncaught error while handling another one", error)
-			if (error.fatal) {
-				throw error
-			}
 			return
 		}
 		

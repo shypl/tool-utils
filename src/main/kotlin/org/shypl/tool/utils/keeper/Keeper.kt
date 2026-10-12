@@ -6,8 +6,8 @@ package org.shypl.tool.utils.keeper
  * release doesn't pass unnoticed.
  *
  * Entities are changed only through leases ([M]); [get] / [touch] give read-only access ([E]).
- * A change is committed by releasing the lease ([Lease.release]) or explicitly ([Lease.commit]): the keeper saves
- * an entity only if a change of it was committed since its last save.
+ * A change is committed by releasing the lease ([Lease.release]): the keeper saves an entity only if a lease of it
+ * was released since its last save.
  */
 interface Keeper<I : Any, E : Any, M : E> {
 	/**
@@ -41,15 +41,7 @@ interface Lease<out M : Any> : AutoCloseable {
 	val entity: M
 
 	/**
-	 * Commits the changes made under the lease so far, keeping the hold: the next save of the entity includes them.
-	 * Useful for a long hold that changes the entity (e.g. a player session).
-	 *
-	 * @throws IllegalStateException if the lease is released
-	 */
-	fun commit()
-
-	/**
-	 * Releases the hold and commits the changes made under it.
+	 * Releases the hold and commits the changes made under it: the entity is saved with them, whatever state they left it in.
 	 *
 	 * @throws IllegalStateException if the lease is already released
 	 */
@@ -65,6 +57,9 @@ interface Lease<out M : Any> : AutoCloseable {
 
 /**
  * Runs [block] with the held entity and releases it, see [Keeper.hold].
+ *
+ * The lease is released even if [block] throws, so the changes made before the error are committed and saved:
+ * [block] must not leave the entity in a broken state.
  */
 inline fun <I : Any, E : Any, M : E, R> Keeper<I, E, M>.capture(id: I, block: (M) -> R): R {
 	return hold(id).use { block(it.entity) }
@@ -72,6 +67,8 @@ inline fun <I : Any, E : Any, M : E, R> Keeper<I, E, M>.capture(id: I, block: (M
 
 /**
  * Runs [block] with the held entity only if it is already loaded, see [Keeper.touchHold].
+ *
+ * As for [capture], the lease is released and the changes are committed even if [block] throws.
  *
  * @return `true` if the entity was loaded and [block] was run
  */

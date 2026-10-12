@@ -2,18 +2,12 @@ package org.shypl.tool.utils.assistant
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Instant
 
 class TestExecutorAssistant {
 	@Test
@@ -53,65 +47,5 @@ class TestExecutorAssistant {
 		
 		assertTrue(executor.awaitTermination(1, TimeUnit.SECONDS))
 		assertFalse(executed.get())
-	}
-	
-	@Test
-	fun testTemporalSchedulingBranches() {
-		val executor = ScheduledThreadPoolExecutor(1)
-		val assistant = ExecutorTemporalAssistant(executor) { _, _ -> }
-		val scheduleLatch = CountDownLatch(1)
-		val repeatLatch = CountDownLatch(2)
-		
-		try {
-			assertTrue(assistant.schedule(1.milliseconds) { scheduleLatch.countDown() }.scheduled)
-			val repeat = assistant.repeat(1.milliseconds) { repeatLatch.countDown() }
-			
-			assertTrue(scheduleLatch.await(1, TimeUnit.SECONDS))
-			assertTrue(repeatLatch.await(1, TimeUnit.SECONDS))
-			
-			repeat.cancel()
-			
-			assertFailsWith<IllegalArgumentException> {
-				assistant.schedule(-(1.milliseconds)) {}
-			}
-		}
-		finally {
-			executor.shutdownNow()
-		}
-	}
-	
-	@Test
-	fun testTemporalWhenShutdown() {
-		val executor = ScheduledThreadPoolExecutor(1)
-		val assistant = ExecutorTemporalAssistant(executor) { _, _ -> }
-		
-		assertFalse(assistant.stopped)
-		executor.shutdownNow()
-		assertTrue(assistant.stopped)
-		
-		assertSame(AssistantTask.DUMMY, assistant.schedule(0.milliseconds) {})
-		assertSame(AssistantTask.DUMMY, assistant.repeat(1.milliseconds) {})
-	}
-	
-	@Test
-	fun testClockAssistantSchedule() {
-		val now = Instant.parse("2026-01-01T00:00:00Z")
-		val clock = object : Clock {
-			override fun now() = now
-		}
-		val executor = ScheduledThreadPoolExecutor(1)
-		val assistant = ExecutorClockAssistant(clock, executor) { _, _ -> }
-		val latch = CountDownLatch(2)
-		
-		try {
-			assistant.schedule(now - 1.days) { latch.countDown() }
-			assistant.schedule(now + 1.milliseconds) { latch.countDown() }
-			
-			assertTrue(latch.await(1, TimeUnit.SECONDS))
-			assertSame(clock, assistant.clock)
-		}
-		finally {
-			executor.shutdownNow()
-		}
 	}
 }

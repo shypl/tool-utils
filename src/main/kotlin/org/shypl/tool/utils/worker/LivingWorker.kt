@@ -127,7 +127,7 @@ class LivingWorker(
 		}
 	}
 	
-	inline fun accessOrDeferOnLive(onAccess: () -> Unit, crossinline onExecute: () -> Unit) {
+	inline fun accessOrDeferOnLive(onAccess: () -> Unit, crossinline onDefer: () -> Unit) {
 		if (alive) {
 			if (accessible) {
 				runTask(onAccess)
@@ -135,7 +135,7 @@ class LivingWorker(
 			else {
 				defer {
 					if (alive) {
-						onExecute()
+						onDefer()
 					}
 				}
 			}

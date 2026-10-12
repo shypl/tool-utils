@@ -54,14 +54,7 @@ class TestKeyedSetExtra {
         
         // add
         assertTrue(set.add(Element(1, "A")))
-        assertFalse(set.add(Element(1, "A"))) // already exists with same value, but add in MapMutableKeyedSet returns true if map changed?
-        // Let's check implementation of add
-        /*
-        override fun add(element: E): Boolean {
-            return map.put(keyer(element), element) !== element
-        }
-        */
-        // If we add same element, put returns old value which is same.
+        assertFalse(set.add(Element(1, "A")), "An equal element doesn't change the set")
         
         assertTrue(set.add(Element(2, "B")))
         

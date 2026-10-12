@@ -1,6 +1,9 @@
 package org.shypl.tool.utils
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.withLock
 import kotlin.test.Test
@@ -15,7 +18,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class TestCoreUtils {
 	@Test
-	fun testCancelableAndCloseable() {
+	fun testCompositeAndLateCancelable() {
 		var firstCanceled = 0
 		var secondCanceled = 0
 		
@@ -65,6 +68,9 @@ class TestCoreUtils {
 			error("handle failed")
 		}
 		explodingHandler.handleErrorFullSafety("message", IllegalStateException("source"))
+		
+		// A VirtualMachineError too
+		ErrorHandler { _, _ -> throw OutOfMemoryError() }.handleErrorFullSafety("message")
 	}
 	
 	@Test
@@ -208,7 +214,28 @@ class TestCoreUtils {
 		executor.schedule({}, 1, TimeUnit.HOURS)
 		
 		assertTrue(executor.shutdownGracefully(10.milliseconds) { m, _ -> messages.add(m) })
-		assertEquals(listOf("Executor shutdown dropped 1 accepted tasks"), messages)
+		assertEquals(listOf("Executor shutdown dropped accepted tasks"), messages)
+	}
+	
+	@Test
+	fun testShutdownGracefullyIgnoresCanceledTasks() {
+		val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
+		val messages = mutableListOf<String>()
+		val block = CountDownLatch(1)
+		
+		// keeps the executor from terminating until shutdownNow interrupts it
+		executor.execute {
+			try {
+				block.await()
+			}
+			catch (_: InterruptedException) {
+			}
+		}
+		// a canceled task stays in the queue of a ThreadPoolExecutor and is returned by shutdownNow
+		executor.submit {}.cancel(false)
+		
+		assertTrue(executor.shutdownGracefully(10.milliseconds) { m, _ -> messages.add(m) })
+		assertTrue(messages.isEmpty())
 	}
 	
 	@Test

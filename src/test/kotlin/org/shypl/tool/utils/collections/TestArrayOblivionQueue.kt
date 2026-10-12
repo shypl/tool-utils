@@ -79,6 +79,16 @@ class TestArrayOblivionQueue {
 	}
 
 	@Test
+	fun `get after wrap`() {
+		val queue = ArrayOblivionQueue<Int>(3)
+		(1..5).forEach { queue.add(it) }
+		
+		// the oldest are forgotten, the rest crosses the array end
+		assertEquals(listOf(3, 4, 5), List(queue.size) { queue.get(it) })
+		assertFailsWith<IndexOutOfBoundsException> { queue.get(3) }
+	}
+	
+	@Test
 	fun `get and clear`() {
 		val queue = ArrayOblivionQueue<Int>(3)
 		queue.add(1)

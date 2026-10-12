@@ -152,40 +152,50 @@ class TestLivingWorker {
 			}
 		}
 		
-		val worker = LivingWorker(assistant) { m, e -> println("Error: $m $e") }
+		val errors = Collections.synchronizedList(mutableListOf<String>())
+		val worker = LivingWorker(assistant) { m, e -> errors.add("$m $e") }
 		val totalTasks = 1000
-		val counter = AtomicInteger(0)
-		val latch = CountDownLatch(totalTasks)
-		val stopLatch = CountDownLatch(1)
+		val dieAt = totalTasks / 2
+		val ran = AtomicInteger()
+		val running = AtomicInteger()
+		val violations = Collections.synchronizedList(mutableListOf<String>())
+		val submitted = CountDownLatch(totalTasks)
 		
 		try {
 			repeat(totalTasks) { i ->
 				pool.execute {
-					if (i == totalTasks / 2) {
+					if (i == dieAt) {
 						worker.die()
-						stopLatch.countDown()
 					}
+					// passed after die() by the same thread: queued after the die or skipped at once
 					worker.executeOnLive {
-						counter.incrementAndGet()
+						if (running.incrementAndGet() != 1) violations.add("Tasks overlap")
+						if (!worker.alive) violations.add("Task $i runs on a dead worker")
+						if (i == dieAt) violations.add("Task passed after die runs")
+						ran.incrementAndGet()
+						running.decrementAndGet()
 					}
-					latch.countDown()
+					submitted.countDown()
 				}
 			}
+			assertTrue(submitted.await(5, TimeUnit.SECONDS), "Tasks should be submitted")
 			
-			assertTrue(latch.await(5, TimeUnit.SECONDS), "Tasks should be submitted")
-			assertTrue(stopLatch.await(1, TimeUnit.SECONDS), "Worker should be killed")
-			
-			// Wait for worker to finish queued tasks
-			Thread.sleep(500)
+			// runs after all tasks passed before it, the die included
+			val done = CountDownLatch(1)
+			worker.execute { done.countDown() }
+			assertTrue(done.await(5, TimeUnit.SECONDS), "Worker should finish queued tasks")
 			
 			assertFalse(worker.alive)
-			assertTrue(counter.get() <= totalTasks, "Counter should not exceed totalTasks")
+			assertEquals(emptyList(), violations)
+			assertEquals(emptyList(), errors)
+			assertTrue(ran.get() < totalTasks, "The task passed after die never runs")
 			
-			// Try one more task
-			val prevCounter = counter.get()
-			worker.executeOnLive { counter.incrementAndGet() }
-			Thread.sleep(100)
-			assertEquals(prevCounter, counter.get(), "No more tasks should run after die")
+			val prev = ran.get()
+			worker.executeOnLive { ran.incrementAndGet() }
+			val after = CountDownLatch(1)
+			worker.execute { after.countDown() }
+			assertTrue(after.await(5, TimeUnit.SECONDS))
+			assertEquals(prev, ran.get(), "No more tasks should run after die")
 		}
 		finally {
 			pool.shutdownNow()
@@ -313,6 +323,8 @@ class TestLivingWorker {
 		val worker = LivingWorker(assistant) { _, _ -> }
 		val iterations = 1000
 		val successCaptures = AtomicInteger(0)
+		val holders = AtomicInteger(0)
+		val overlaps = AtomicInteger(0)
 		val latch = CountDownLatch(iterations)
 		
 		try {
@@ -320,8 +332,9 @@ class TestLivingWorker {
 				pool.execute {
 					if (worker.captureOnLive()) {
 						successCaptures.incrementAndGet()
-						// Hold for a tiny bit
+						if (holders.incrementAndGet() != 1) overlaps.incrementAndGet()
 						Thread.yield()
+						holders.decrementAndGet()
 						worker.release()
 					}
 					latch.countDown()
@@ -330,29 +343,12 @@ class TestLivingWorker {
 			
 			assertTrue(latch.await(5, TimeUnit.SECONDS))
 			assertTrue(successCaptures.get() > 0, "Should have some successful captures")
+			assertEquals(0, overlaps.get(), "Only one thread holds the capture at a time")
+			assertFalse(worker.working)
 		}
 		finally {
 			pool.shutdownNow()
 		}
-	}
-	
-	@Test
-	fun testDieDuringCaptureOnLive() {
-		val assistant = MockAssistant()
-		val worker = LivingWorker(assistant) { _, _ -> }
-		
-		// 1. Success capture
-		assertTrue(worker.captureOnLive())
-		
-		// 2. Mock a situation where alive becomes false between checks in captureOnLive
-		// Since I can't easily pause the method in the middle, I'll test the logic by calling it when it's already dead
-		worker.die()
-		assertFalse(worker.alive)
-		
-		worker.release()
-		assistant.runNext() // finish die()
-		
-		assertFalse(worker.captureOnLive(), "Should not capture when dead")
 	}
 	
 	@Test
@@ -394,8 +390,7 @@ class TestLivingWorker {
 		assistant.runNext()
 		assertEquals(1, counter.get())
 		
-		worker.die()
-		assistant.runAll() // Clear nextTaskFn
+		worker.die() // not working: dies at once
 		
 		worker.deferOnLive { counter.incrementAndGet() }
 		assertEquals(0, assistant.tasks.size, "Should not defer if dead")
@@ -447,12 +442,12 @@ class TestLivingWorker {
 		// 3. Busy from other thread -> queue execute
 		val threadLatch = CountDownLatch(1)
 		val releaseLatch = CountDownLatch(1)
-		Thread {
+		val owner = Thread {
 			worker.capture()
 			threadLatch.countDown()
 			releaseLatch.await()
 			worker.release()
-		}.start()
+		}.apply { start() }
 		
 		assertTrue(threadLatch.await(1, TimeUnit.SECONDS))
 		
@@ -461,10 +456,9 @@ class TestLivingWorker {
 		assertEquals(1, onExecuteCounter.get(), "Should be queued")
 		
 		releaseLatch.countDown()
-		// Wait for nextTaskFn to be scheduled and run
-		var attempts = 100
-		while (assistant.tasks.isEmpty() && attempts-- > 0) Thread.sleep(10)
+		owner.join() // the release schedules the next step
 		
+		assertEquals(1, assistant.tasks.size)
 		assistant.runNext() // runs queued execute task
 		assertEquals(1, onAccessCounter.get())
 		assertEquals(2, onExecuteCounter.get())
@@ -493,21 +487,21 @@ class TestLivingWorker {
 		
 		// 3. Two callbacks: Not accessible -> defer
 		val onAccessCounter = AtomicInteger(0)
-		val onExecuteCounter = AtomicInteger(0)
-		worker.accessOrDeferOnLive({ onAccessCounter.incrementAndGet() }, { onExecuteCounter.incrementAndGet() })
+		val onDeferCounter = AtomicInteger(0)
+		worker.accessOrDeferOnLive({ onAccessCounter.incrementAndGet() }, { onDeferCounter.incrementAndGet() })
 		assertEquals(0, onAccessCounter.get())
-		assertEquals(0, onExecuteCounter.get())
+		assertEquals(0, onDeferCounter.get())
 		assertEquals(1, assistant.tasks.size)
 		assistant.runNext()
 		assertEquals(0, onAccessCounter.get())
-		assertEquals(1, onExecuteCounter.get())
+		assertEquals(1, onDeferCounter.get())
 		assistant.runAll()
 		
 		// 4. Two callbacks: Accessible -> access
 		assertTrue(worker.withCaptureOnLive {
-			worker.accessOrDeferOnLive({ onAccessCounter.incrementAndGet() }, { onExecuteCounter.incrementAndGet() })
+			worker.accessOrDeferOnLive({ onAccessCounter.incrementAndGet() }, { onDeferCounter.incrementAndGet() })
 			assertEquals(1, onAccessCounter.get())
-			assertEquals(1, onExecuteCounter.get())
+			assertEquals(1, onDeferCounter.get())
 		})
 	}
 	

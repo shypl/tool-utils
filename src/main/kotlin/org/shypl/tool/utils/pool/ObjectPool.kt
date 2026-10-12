@@ -10,7 +10,8 @@ interface ObjectPool<T : Any> : Closeable {
 	fun take(): T
 	
 	/**
-	 * Returns a healthy instance to the pool. If the instance cannot be pooled or its clearing fails, it is disposed.
+	 * Returns a healthy instance to the pool. If the instance cannot be pooled, it is disposed.
+	 * If its clearing fails, it is disposed too and the clearing error is rethrown.
 	 */
 	fun back(instance: T)
 	
@@ -30,12 +31,18 @@ interface ObjectPool<T : Any> : Closeable {
 	override fun close()
 }
 
+/**
+ * Runs [code] with an instance taken from the pool: returns it to the pool ([ObjectPool.back]) after [code],
+ * including a non-local exit (`return`, `break`, `continue`), or discards it ([ObjectPool.discard]) if [code] throws.
+ */
 inline fun <T : Any, R> ObjectPool<T>.use(code: (T) -> R): R {
 	val instance = take()
-	val result = try {
-		code(instance)
+	var failed = false
+	try {
+		return code(instance)
 	}
 	catch (e: Throwable) {
+		failed = true
 		try {
 			discard(instance)
 		}
@@ -44,6 +51,7 @@ inline fun <T : Any, R> ObjectPool<T>.use(code: (T) -> R): R {
 		}
 		throw e
 	}
-	back(instance)
-	return result
+	finally {
+		if (!failed) back(instance)
+	}
 }

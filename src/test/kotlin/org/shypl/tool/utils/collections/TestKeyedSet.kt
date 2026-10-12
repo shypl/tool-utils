@@ -75,6 +75,10 @@ class TestKeyedSet {
         val e2 = set.getOrAdd(1) { Element(it, "B") }
         assertEquals("A", e2.name)
         assertEquals(1, set.size)
+        
+        assertFailsWith<IllegalArgumentException> { set.getOrAdd(2) { Element(1, "C") } }
+        assertEquals("A", set[1]?.name, "The set stays unchanged")
+        assertEquals(1, set.size)
     }
 
     @Test

@@ -6,6 +6,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -33,6 +34,7 @@ class TestExecutorClockAssistant {
 			
 			assertTrue(latch.await(1, TimeUnit.SECONDS))
 			assertTrue((System.nanoTime() - start).nanoseconds >= 100.milliseconds)
+			assertSame(clock, assistant.clock)
 		}
 		finally {
 			executor.shutdownNow()

@@ -5,6 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class TestSluiceConcurrent {
@@ -15,6 +16,7 @@ class TestSluiceConcurrent {
 		val iterations = 10000
 		val executor = Executors.newFixedThreadPool(threads + 2)
 		val counter = AtomicInteger(0)
+		val closedPasses = AtomicInteger(0)
 		val latch = CountDownLatch(threads)
 		
 		try {
@@ -33,6 +35,8 @@ class TestSluiceConcurrent {
 				executor.execute {
 					repeat(iterations) {
 						sluice.pass {
+							// close() waits for passes in progress: the sluice can't be closed during one
+							if (!sluice.opened) closedPasses.incrementAndGet()
 							counter.incrementAndGet()
 						}
 					}
@@ -42,12 +46,7 @@ class TestSluiceConcurrent {
 			
 			assertTrue(latch.await(10, TimeUnit.SECONDS))
 			
-			// Open it and check one more time
-			sluice.open()
-			sluice.pass { counter.incrementAndGet() }
-			
-			// Just ensure it didn't crash and some tasks actually passed (or not, if it was closed most of the time)
-			// The main thing is to check for deadlocks or exceptions
+			assertEquals(0, closedPasses.get(), "No pass runs while the sluice is closed")
 		}
 		finally {
 			executor.shutdownNow()

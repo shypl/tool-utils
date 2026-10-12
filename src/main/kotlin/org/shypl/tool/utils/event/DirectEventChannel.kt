@@ -11,7 +11,7 @@ import kotlin.reflect.KClass
  * is being performed (e.g. by an observer during an event delivery) is queued and performed after it,
  * so an observer added or canceled during a delivery is not affected by it.
  *
- * Errors of observers are reported to the error handler. A fatal error is rethrown and discards the queued calls.
+ * Errors of observers are reported to the error handler.
  *
  * @param manyObserversPerType optimizes canceling when many observers of the same type are expected (`false` by default).
  */

@@ -56,7 +56,7 @@ class TestLivingWorkerCoverage {
 			assertTrue(worker.accessOnLive { run.incrementAndGet() })
 			assertEquals(1, run.get())
 		}
-		assistant.runAll() // cleanup nextTask
+		assertEquals(0, assistant.tasks.size) // the queue is empty: no next step
 		assertEquals(1, run.get())
 		
 		// 3. executeOnLive

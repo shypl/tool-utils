@@ -4,7 +4,6 @@ import org.shypl.tool.utils.Closeable
 import org.shypl.tool.utils.ErrorHandler
 import org.shypl.tool.utils.assistant.AssistantTask
 import org.shypl.tool.utils.assistant.TemporalAssistant
-import org.shypl.tool.utils.fatal
 import org.shypl.tool.utils.handleCaughtError
 import org.shypl.tool.utils.handleErrorFullSafety
 import org.shypl.tool.utils.catching
@@ -28,9 +27,9 @@ import kotlin.time.TimeSource
  *   again for the rest of the time if the entity was accessed meanwhile. So holds, releases and reads cost no
  *   assistant calls, except the release that leaves the entity unheld without a pending timer.
  * - [get] / [touch] of a loaded entity take no locks.
- * - An entity is saved only if a change of it was committed (a lease released or [Lease.commit]) since its last save.
- *   Saves of an entity never overlap: [save], [flush] and [close] wait for a save in progress, so when they return,
- *   all changes committed before the call are saved (unless the save failed).
+ * - An entity is saved only if a lease of it was released since its last save. Saves of an entity never overlap:
+ *   [save], [flush] and [close] wait for a save in progress, so when they return, all changes of the leases released
+ *   before the call are saved (unless the save failed).
  * - [loadLimit] — the longest time to wait for an entity being loaded or freed by another thread.
  * - [close] saves and frees all entities, held ones too (holding an entity at close is an error of the holder).
  *
@@ -259,7 +258,6 @@ class StorageKeeper<I : Any, E : Any>(
 		catch (e: Throwable) {
 			failLoad(entry, e)
 			if (e is InterruptedException) Thread.currentThread().interrupt()
-			if (e.fatal) throw e
 			throw IllegalStateException("Entry[${entry.id}] load failed", e)
 		}
 
@@ -397,7 +395,6 @@ class StorageKeeper<I : Any, E : Any>(
 			dropped?.let(::cancelTimer)
 			planned?.let(::startTimer)
 			
-			// the entry is consistent before the error is reported: a fatal one is rethrown
 			error?.let { errorHandler.handleCaughtError("Entry[${entry.id}] save failed", it) }
 			
 			if (again) continue
@@ -511,14 +508,6 @@ class StorageKeeper<I : Any, E : Any>(
 				return entry.entity
 			}
 
-		override fun commit() {
-			entry.lock.withLock {
-				check(!released) { "Entry[${entry.id}] lease is released" }
-				// freed by close() while held: the hold is already reported
-				if (entry.state == State.READY) entry.dirty = true
-			}
-		}
-
 		override fun release() {
 			var planned: Timer<I, E>? = null
 
@@ -575,7 +564,7 @@ class StorageKeeper<I : Any, E : Any>(
 		var lastAccess = 0L
 
 		/**
-		 * A change was committed since the last save started: the entity may have unsaved changes.
+		 * A lease was released since the last save started: the entity may have unsaved changes.
 		 */
 		var dirty = false
 		var saving = false

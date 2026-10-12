@@ -287,65 +287,10 @@ class TestKeeper {
 		lease.release()
 		assertFailsWith<IllegalStateException> { lease.entity }
 		assertFailsWith<IllegalStateException> { lease.release() }
-		assertFailsWith<IllegalStateException> { lease.commit() }
 
 		val other = keeper.hold(1)
 		assertNotNull(other.entity, "A misused lease doesn't break others")
 		other.release()
-	}
-
-	@Test
-	fun `test commit keeps hold and makes changes saved`() {
-		val session = keeper.hold(1)
-		session.entity.data = "a"
-		keeper.save()
-		assertEquals(0, storage.saveCount.get(), "Not committed yet")
-
-		session.commit()
-		keeper.save()
-		keeper.save()
-		assertEquals(1, storage.saveCount.get())
-		assertNotNull(keeper.touch(1))
-
-		session.entity.data = "b"
-		session.commit()
-		advance(lifetime * 2)
-		assertEquals(1, storage.saveCount.get(), "Committed changes of a held entity are not flushed by timers")
-		assertEquals(0, assistant.tasks.size)
-
-		session.release()
-		assertTrue(keeper.flush())
-		assertEquals(2, storage.saveCount.get())
-	}
-
-	@Test
-	fun `test commit during save makes entity saved again`() {
-		val session = keeper.hold(1)
-		session.commit()
-		storage.onSaveStart = CountDownLatch(1)
-		storage.saveBlock = CountDownLatch(1)
-		val save = Async { keeper.save() }
-		assertTrue(storage.onSaveStart.await(2, TimeUnit.SECONDS))
-
-		session.entity.data = "b"
-		session.commit()
-		storage.saveBlock.countDown()
-		save.join()
-		assertEquals(1, storage.saveCount.get())
-
-		keeper.save()
-		assertEquals(2, storage.saveCount.get())
-		session.release()
-	}
-
-	@Test
-	fun `test commit after close does nothing`() {
-		val session = keeper.hold(1)
-		keeper.close()
-		session.commit()
-		session.release()
-		assertEquals(1, storage.saveCount.get())
-		assertEquals(1, storage.freeCount.get())
 	}
 
 	@Test
@@ -355,14 +300,18 @@ class TestKeeper {
 		assertTrue(keeper.touchCapture(1) { it.data += "b" })
 		assertEquals("ab", keeper.get(1).data)
 
-		val error = assertFailsWith<IllegalArgumentException> { keeper.capture(1) { throw IllegalArgumentException() } }
+		assertTrue(keeper.flush())
+		assertEquals(1, storage.saveCount.get())
+
+		// the lease is released and the change is committed even if the block throws
+		val error = assertFailsWith<IllegalArgumentException> { keeper.capture(1) { it.data = "c"; throw IllegalArgumentException() } }
 		assertTrue(error.suppressed.isEmpty())
 		assertTrue(keeper.flush(), "All leases are released")
-		assertEquals(1, storage.saveCount.get())
+		assertEquals(2, storage.saveCount.get(), "The change made before the error is saved")
 	}
 
 	@Test
-	fun `test save saves only committed changes`() {
+	fun `test save saves only released changes`() {
 		val session = keeper.hold(1)
 		keeper.save()
 		assertEquals(0, storage.saveCount.get(), "No lease is released yet")

@@ -103,10 +103,8 @@ class TestWorker {
 		assertTrue(worker.capture(), "Nested capture")
 		
 		// 4. Nested release
-		worker.release() 
-		
-		// FIXED: Release should NOT schedule next task yet
-		assertEquals(0, assistant.tasks.size, "Release should NOT schedule next task while nested")
+		worker.release()
+		assertEquals(0, assistant.tasks.size, "Nested release doesn't schedule the next task")
 		
 		// 5. Outer release
 		worker.release()
@@ -180,8 +178,8 @@ class TestWorker {
 		assertEquals(1, errorHandler.errors.size)
 		assertEquals("Worker unreleased capture on task completion", errorHandler.errors[0].first)
 		
-		// But worker should still be usable
-		assistant.runNext() // nextTask finds nothing
+		// The queue is empty: the work ends without a next step
+		assertEquals(0, assistant.tasks.size)
 		assertFalse(worker.working)
 	}
 
@@ -200,8 +198,7 @@ class TestWorker {
 
 		assistant.runNext()
 		assertTrue(worker.relaxed, "Relaxed when second task starts (queue empty)")
-
-		assistant.runNext() // nextTask finds nothing
+		assertFalse(worker.working)
 		assertTrue(worker.relaxed, "Relaxed when idle")
 	}
 

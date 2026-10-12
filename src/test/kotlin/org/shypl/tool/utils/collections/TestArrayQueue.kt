@@ -80,8 +80,11 @@ class TestArrayQueue {
 		queue.add(4)
 		queue.add(5)
 		
-		// head = 2, tail = 2 (wrapped)
-		// size = 3
+		// head = 2, tail = 2 (wrapped), size = 3: get crosses the array end
+		assertEquals(3, queue.get(0))
+		assertEquals(4, queue.get(1))
+		assertEquals(5, queue.get(2))
+		
 		// add(6) triggers resize
 		queue.add(6)
 		

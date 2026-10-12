@@ -21,6 +21,9 @@ internal class EventObservers<E : Any>(
 ) {
 	private val map = HashMap<KClass<*>, MutableCollection<Observer>>()
 	
+	// The only observed type is the class of the event: delivered without building a list of types
+	private val shallow = emerger is EventEmerger.Shallow
+	
 	fun add(observer: Observer) {
 		if (observer.fn != null) {
 			map.getOrPut(observer.type) { if (manyObserversPerType) LinkedHashSet() else ArrayList() }.add(observer)
@@ -41,19 +44,27 @@ internal class EventObservers<E : Any>(
 	}
 	
 	/**
-	 * Errors of the emerger and of the observers are reported to the error handler, a fatal one is rethrown.
+	 * Errors of the emerger and of the observers are reported to the error handler.
 	 */
 	fun deliver(event: E) {
+		if (shallow) {
+			deliver(event, event::class)
+			return
+		}
 		var types = emptyList<KClass<out E>>()
 		errorHandler.catching({ "$name failed to emerge types of ${event.javaClass.name}" }) {
 			types = emerger.emerge(event::class)
 		}
 		for (type in types) {
-			map[type]?.forEach {
-				val fn = it.fn ?: return@forEach
-				errorHandler.catching({ "$name observer uncaught error on ${event.javaClass.name}" }) {
-					fn(event)
-				}
+			deliver(event, type)
+		}
+	}
+	
+	private fun deliver(event: E, type: KClass<*>) {
+		map[type]?.forEach {
+			val fn = it.fn ?: return@forEach
+			errorHandler.catching({ "$name observer uncaught error on ${event.javaClass.name}" }) {
+				fn(event)
 			}
 		}
 	}

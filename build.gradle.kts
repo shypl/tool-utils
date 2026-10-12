@@ -21,7 +21,6 @@ dependencies {
 	api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 	implementation("org.shypl.tool:tool-lang:2.0.0-SNAPSHOT")
 	implementation("org.shypl.tool:tool-logging:2.0.0-SNAPSHOT")
-	implementation("com.fasterxml.jackson.core:jackson-annotations:2.21")
 	testImplementation(kotlin("test"))
 }
 

@@ -29,8 +29,8 @@ import java.util.concurrent.ThreadPoolExecutor
  * rejection handlers and a policy changed after construction are not checked.
  *
  * Errors thrown by the code are reported to [errorHandler]. An [InterruptedException] restores the interrupt status of
- * the thread and is not reported once the assistant is [stopped]. A [VirtualMachineError] (except [StackOverflowError])
- * is reported and rethrown to the [executor]: it terminates the thread of a plain task and stops a periodic one.
+ * the thread and is not reported once the assistant is [stopped]. Errors never reach the [executor]: a periodic task
+ * ([ExecutorTemporalAssistant.repeat]) keeps running after an error, the thread survives.
  *
  * The assistant is [stopped] once the [executor] is shut down. What happens to the code accepted before depends
  * on how the [executor] was shut down:

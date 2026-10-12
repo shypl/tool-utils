@@ -18,6 +18,11 @@ interface KeyedSet<K : Any, out E : Any> : Set<E> {
 
 interface MutableKeyedSet<K : Any, E : Any> : MutableCollection<E>, KeyedSet<K, E> {
 	/**
+	 * Returns the key of [element], as it would be stored by [add].
+	 */
+	fun keyOf(element: E): K
+	
+	/**
 	 * Adds [element], replacing an existing element with the same key.
 	 *
 	 * @return `true` if the set has changed: the key was absent or the replaced element is not equal to [element]
@@ -28,10 +33,17 @@ interface MutableKeyedSet<K : Any, E : Any> : MutableCollection<E>, KeyedSet<K, 
 }
 
 
+/**
+ * Returns the element of [key], or adds the one produced by [element].
+ *
+ * @throws IllegalArgumentException if the produced element has another key; the set stays unchanged
+ */
 inline fun <K : Any, E : Any> MutableKeyedSet<K, E>.getOrAdd(key: K, element: (K) -> E): E {
 	var e = get(key)
 	if (e == null) {
 		e = element(key)
+		val k = keyOf(e)
+		require(k == key) { "Element $e has key $k instead of $key" }
 		add(e)
 	}
 	return e
@@ -257,6 +269,10 @@ open class MapMutableKeyedSet<K : Any, E : Any> private constructor(
 		/** Skips key validation, for maps built by this file's factories. */
 		@JvmSynthetic
 		fun <K : Any, E : Any> trusted(keyer: (E) -> K, map: MutableMap<K, E>): MapMutableKeyedSet<K, E> = MapMutableKeyedSet(map, keyer)
+	}
+	
+	override fun keyOf(element: E): K {
+		return keyer(element)
 	}
 	
 	override fun removeKey(key: K): E? {

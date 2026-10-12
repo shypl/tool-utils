@@ -1,5 +1,6 @@
 package org.shypl.tool.utils.worker
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TestWorkerContract {
+
+	/** Coroutines whose failure doesn't cancel the test's `runBlocking`. */
+	private val detached = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
 	private class MockAssistant : Assistant {
 		override var stopped = false
@@ -121,30 +125,27 @@ class TestWorkerContract {
 	}
 
 	@Test
-	fun fatalErrorOfAccessInsideTaskIsReportedOnce() {
-		val errorHandler = MockErrorHandler()
-		val worker = Worker(MockAssistant(), errorHandler)
-
-		assertFailsWith<OutOfMemoryError> {
-			worker.execute {
-				worker.access { throw OutOfMemoryError() }
-			}
+	fun errorOfErrorHandlerDoesNotEscape() {
+		val messages = mutableListOf<String>()
+		val worker = Worker(MockAssistant()) { m, _ ->
+			messages.add(m)
+			throw OutOfMemoryError()
 		}
 
-		assertEquals(listOf("Worker run task uncaught error"), errorHandler.messages)
+		worker.execute { throw IllegalStateException() }
+		assertEquals(listOf("Worker run task uncaught error"), messages)
+		assertFalse(worker.working)
 	}
 
 	@Test
-	fun fatalErrorOfQueuedTaskIsReportedOnceWithExecutorAssistant() {
-		val executor = Executors.newSingleThreadExecutor { r ->
-			Thread(r).apply { uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, _ -> } }
-		}
+	fun errorOfQueuedTaskIsReportedOnceWithExecutorAssistant() {
+		val executor = Executors.newSingleThreadExecutor()
 		val errorHandler = MockErrorHandler()
 		val worker = Worker(ExecutorAssistant(executor, errorHandler), errorHandler)
 
 		try {
 			assertTrue(worker.capture())
-			worker.execute { throw OutOfMemoryError() }
+			worker.execute { throw IllegalStateException() }
 			worker.release()
 
 			val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
@@ -184,31 +185,19 @@ class TestWorkerContract {
 	}
 
 	@Test
-	fun virtualMachineErrorIsReportedAndRethrown() {
+	fun virtualMachineErrorIsReported() {
 		val assistant = MockAssistant()
 		val errorHandler = MockErrorHandler()
 		val worker = Worker(assistant, errorHandler)
 		val counter = AtomicInteger()
 
-		assertFailsWith<OutOfMemoryError> {
-			worker.execute { throw OutOfMemoryError() }
-		}
+		worker.execute { throw OutOfMemoryError() }
 		assertEquals(listOf("Worker run task uncaught error"), errorHandler.messages)
 
 		worker.execute { counter.incrementAndGet() }
 		assistant.runAll()
 		assertEquals(1, counter.get(), "Worker keeps working after the error")
 		assertFalse(worker.working)
-	}
-
-	@Test
-	fun stackOverflowErrorIsNotRethrown() {
-		val errorHandler = MockErrorHandler()
-		val worker = Worker(MockAssistant(), errorHandler)
-
-		worker.execute { throw StackOverflowError() }
-
-		assertEquals(listOf("Worker run task uncaught error"), errorHandler.messages)
 	}
 
 	@Test
@@ -293,7 +282,7 @@ class TestWorkerContract {
 
 		runBlocking(Dispatchers.Unconfined) {
 			assertTrue(worker.capture())
-			val queued = async(SupervisorJob(), CoroutineStart.UNDISPATCHED) { worker.suspendExecute { 1 } }
+			val queued = detached.async(start = CoroutineStart.UNDISPATCHED) { worker.suspendExecute { 1 } }
 			assistant.stopped = true
 			worker.release()
 
@@ -373,22 +362,20 @@ class TestWorkerContract {
 	}
 
 	@Test
-	fun suspendExecuteVirtualMachineErrorIsReportedAndRethrown() {
+	fun suspendExecuteQueuedErrorGoesToCoroutineOnly() {
 		val assistant = MockAssistant()
 		val errorHandler = MockErrorHandler()
 		val worker = Worker(assistant, errorHandler)
 
 		runBlocking(Dispatchers.Unconfined) {
 			assertTrue(worker.capture())
-			val queued = async(SupervisorJob(), CoroutineStart.UNDISPATCHED) { worker.suspendExecute { throw OutOfMemoryError("task") } }
+			val queued = detached.async(start = CoroutineStart.UNDISPATCHED) { worker.suspendExecute { throw RuntimeException("task") } }
 			worker.release()
 
-			assertFailsWith<OutOfMemoryError> { assistant.runAll() }
-			assertEquals("task", assertFailsWith<OutOfMemoryError> { queued.await() }.message)
+			assistant.runAll()
+			assertEquals("task", assertFailsWith<RuntimeException> { queued.await() }.message)
 		}
-		assertEquals(listOf("Worker run task uncaught error"), errorHandler.messages)
-
-		assistant.runAll()
+		assertEquals(emptyList(), errorHandler.messages)
 		assertFalse(worker.working)
 	}
 
@@ -404,7 +391,7 @@ class TestWorkerContract {
 
 		runBlocking(Dispatchers.Unconfined) {
 			assertTrue(worker.capture())
-			val queued = async(SupervisorJob(), CoroutineStart.UNDISPATCHED) { worker.suspendExecute { 1 } }
+			val queued = detached.async(start = CoroutineStart.UNDISPATCHED) { worker.suspendExecute { 1 } }
 			worker.release()
 
 			assertEquals("Worker task discarded: next step refused by assistant", assertFailsWith<IllegalStateException> { queued.await() }.message)

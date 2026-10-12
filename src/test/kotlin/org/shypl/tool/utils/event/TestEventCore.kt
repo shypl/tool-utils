@@ -199,6 +199,19 @@ class TestEventCore {
 	}
 
 	@Test
+	fun testShallowChannelDeliversToExactClassOnly() {
+		val channel = DirectEventChannel(EventEmerger.Shallow<E>(), { _, _ -> })
+		val events = mutableListOf<String>()
+		channel.observeEvent<Parent> { events += "parent:${it.id}" }
+		channel.observeEvent<Child> { events += "child:${it.id}" }
+
+		channel.dispatchEvent(Child(1))
+		channel.dispatchEvent(Parent(2))
+
+		assertEquals(listOf("child:1", "parent:2"), events)
+	}
+
+	@Test
 	fun testCanceledObserverReleasesFunction() {
 		val channel = directChannel(mutableListOf())
 		val canceled = channel.observeEvent<Child> { }
@@ -234,7 +247,7 @@ class TestEventCore {
 	}
 
 	@Test
-	fun testDirectEventChannelFatalError() {
+	fun testDirectEventChannelObserverErrorKeepsQueuedCalls() {
 		val errors = mutableListOf<String>()
 		val channel = directChannel(errors)
 		val events = mutableListOf<Int>()
@@ -242,15 +255,15 @@ class TestEventCore {
 		channel.observeEvent<Child> {
 			if (it.id == 1) {
 				channel.dispatchEvent(Child(2))
-				throw OutOfMemoryError("test")
+				error("boom")
 			}
 			events += it.id
 		}
 
-		assertFailsWith<OutOfMemoryError> { channel.dispatchEvent(Child(1)) }
+		channel.dispatchEvent(Child(1))
 		channel.dispatchEvent(Child(3))
 
-		assertEquals(listOf(3), events)
+		assertEquals(listOf(2, 3), events)
 		assertEquals(1, errors.size)
 	}
 
@@ -289,7 +302,12 @@ class TestEventCore {
 			channel.observeEvent<Other> { noCalls.countDown() }
 			channel.clear()
 			channel.dispatchEvent(Other())
-			assertFalse(noCalls.await(200, TimeUnit.MILLISECONDS))
+			// delivered after the Other event: when it comes, the Other event is already handled
+			val marker = CountDownLatch(1)
+			channel.observeEvent<Child> { marker.countDown() }
+			channel.dispatchEvent(Child(2))
+			assertTrue(marker.await(1, TimeUnit.SECONDS))
+			assertEquals(1, noCalls.count, "Cleared observer is not called")
 		}
 		finally {
 			executor.shutdownNow()

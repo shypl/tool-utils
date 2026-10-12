@@ -1,6 +1,7 @@
 package org.shypl.tool.utils
 
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 
@@ -16,8 +17,8 @@ fun ExecutorService.shutdownGracefully(timeout: Duration): Boolean {
 }
 
 /**
- * Same as [shutdownGracefully], but reports to [errorHandler] the number of accepted tasks
- * dropped by [ExecutorService.shutdownNow] and never run.
+ * Same as [shutdownGracefully], but reports to [errorHandler] if [ExecutorService.shutdownNow] dropped accepted tasks
+ * that never ran. Canceled tasks (a canceled [Future] left in the queue) are not counted as dropped.
  */
 fun ExecutorService.shutdownGracefully(timeout: Duration, errorHandler: ErrorHandler?): Boolean {
 	shutdown()
@@ -31,15 +32,15 @@ fun ExecutorService.shutdownGracefully(timeout: Duration, errorHandler: ErrorHan
 		}
 	}
 	catch (_: InterruptedException) {
-		reportDropped(shutdownNow(), errorHandler)
 		Thread.currentThread().interrupt()
+		reportDropped(shutdownNow(), errorHandler)
 		return isTerminated
 	}
 	return true
 }
 
 private fun reportDropped(tasks: List<Runnable>, errorHandler: ErrorHandler?) {
-	if (errorHandler != null && tasks.isNotEmpty()) {
-		errorHandler.handleErrorFullSafety("Executor shutdown dropped ${tasks.size} accepted tasks")
+	if (errorHandler != null && tasks.any { !(it is Future<*> && it.isCancelled) }) {
+		errorHandler.handleErrorFullSafety("Executor shutdown dropped accepted tasks")
 	}
 }

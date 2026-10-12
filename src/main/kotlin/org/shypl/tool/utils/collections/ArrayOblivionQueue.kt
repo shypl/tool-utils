@@ -61,7 +61,9 @@ class ArrayOblivionQueue<E : Any>(
 	override fun get(index: Int): E {
 		checkIndex(index)
 		
+		// head + index may overflow Int for a huge capacity
+		val shift = capacity - head
 		@Suppress("UNCHECKED_CAST")
-		return array[(head + index) % capacity] as E
+		return array[if (index < shift) head + index else index - shift] as E
 	}
 }
