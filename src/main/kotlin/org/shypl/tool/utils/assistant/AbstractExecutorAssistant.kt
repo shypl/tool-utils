@@ -40,8 +40,8 @@ import java.util.concurrent.ThreadPoolExecutor
  *   `continueExistingPeriodicTasksAfterShutdownPolicy` is enabled);
  * - [ExecutorService.shutdownNow]: all code not started yet is dropped without any report.
  *
- * If accepted code must run (e.g. [org.shypl.tool.utils.keeper.AbstractKeeper] flushes that save entities), shut
- * the [executor] down with [ExecutorService.shutdown] and wait for its termination, e.g. by
+ * If accepted code must run (e.g. code that saves data), shut the [executor] down with [ExecutorService.shutdown]
+ * and wait for its termination, e.g. by
  * [org.shypl.tool.utils.shutdownGracefully] with an [ErrorHandler] to get a report of the code dropped after the timeout.
  */
 abstract class AbstractExecutorAssistant<E : ExecutorService>(

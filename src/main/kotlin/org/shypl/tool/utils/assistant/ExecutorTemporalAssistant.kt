@@ -8,8 +8,8 @@ import kotlin.time.Duration
 
 /**
  * The [executor] should remove canceled tasks from its queue immediately. Otherwise a canceled task (and the code it holds)
- * stays in the queue until its planned time, so frequent rescheduling with long delays (as
- * [org.shypl.tool.utils.keeper.AbstractKeeper] does on every access) accumulates dead tasks and leaks memory.
+ * stays in the queue until its planned time, so frequent rescheduling with long delays (e.g. a timeout postponed
+ * on every access) accumulates dead tasks and leaks memory.
  *
  * A [ScheduledThreadPoolExecutor] does it only with [ScheduledThreadPoolExecutor.setRemoveOnCancelPolicy] enabled,
  * which is off by default and is the owner's responsibility:
