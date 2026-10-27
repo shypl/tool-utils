@@ -1,6 +1,7 @@
 package org.shypl.tool.utils.pool
 
 import org.shypl.tool.utils.Closeable
+import org.shypl.tool.utils.ErrorHandler
 
 interface ObjectPool<T : Any> : Closeable {
 	/**
@@ -43,13 +44,7 @@ inline fun <T : Any, R> ObjectPool<T>.use(code: (T) -> R): R {
 	}
 	catch (e: Throwable) {
 		failed = true
-		try {
-			discard(instance)
-		}
-		catch (d: Throwable) {
-			e.addSuppressed(d)
-		}
-		throw e
+		ErrorHandler.rethrowAfter(e) { discard(instance) }
 	}
 	finally {
 		if (!failed) back(instance)

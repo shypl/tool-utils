@@ -12,6 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -46,6 +47,22 @@ class TestCoreUtils {
 		Cancelable.DUMMY.cancel()
 	}
 	
+	@Test
+	fun testRethrowAfter() {
+		val error = IllegalStateException("primary")
+		var finalized = false
+		assertSame(error, assertFailsWith<IllegalStateException> { ErrorHandler.rethrowAfter(error) { finalized = true } })
+		assertTrue(finalized)
+		assertEquals(0, error.suppressed.size)
+
+		assertSame(error, assertFailsWith<IllegalStateException> { ErrorHandler.rethrowAfter(error) { error("finalizer") } })
+		assertEquals(listOf("finalizer"), error.suppressed.map { it.message })
+
+		// the same error thrown by the finalizer is not attached to itself
+		assertSame(error, assertFailsWith<IllegalStateException> { ErrorHandler.rethrowAfter(error) { throw error } })
+		assertEquals(1, error.suppressed.size)
+	}
+
 	@Test
 	fun testErrorHandlerCatchingAndFullSafety() {
 		var handledMessage: String? = null

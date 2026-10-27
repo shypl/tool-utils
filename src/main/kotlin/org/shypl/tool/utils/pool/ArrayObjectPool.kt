@@ -1,5 +1,6 @@
 package org.shypl.tool.utils.pool
 
+import org.shypl.tool.utils.ErrorHandler
 import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -78,8 +79,7 @@ open class ArrayObjectPool<T : Any>(
 		}
 		catch (e: Throwable) {
 			size.decrementAndGet()
-			disposeInstance(instance, e)
-			throw e
+			ErrorHandler.rethrowAfter(e) { disposeInstance(instance) }
 		}
 		
 		if (!offer(instance)) {

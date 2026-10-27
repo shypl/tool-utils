@@ -21,6 +21,20 @@ fun interface ErrorHandler {
 				}
 			}
 		}
+
+		/**
+		 * Runs [finalizer] after a caught [error] and rethrows [error]; an error of the [finalizer] is attached to
+		 * [error] as suppressed instead of replacing it.
+		 */
+		inline fun rethrowAfter(error: Throwable, finalizer: () -> Unit): Nothing {
+			try {
+				finalizer()
+			}
+			catch (e: Throwable) {
+				if (e !== error) error.addSuppressed(e)
+			}
+			throw error
+		}
 	}
 }
 
