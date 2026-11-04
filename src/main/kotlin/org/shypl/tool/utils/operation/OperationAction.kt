@@ -95,3 +95,9 @@ open class OperationAction3<A, B, C>(action: (A, B, C) -> Unit) : OperationActio
 
 	override fun invokeAndCancel(a: A, b: B, c: C) = invokeActionAndCancel { it(a, b, c) }
 }
+
+open class OperationAction4<A, B, C, D>(action: (A, B, C, D) -> Unit) : OperationAction<(A, B, C, D) -> Unit>(action), Operation4<A, B, C, D> {
+	override fun invoke(a: A, b: B, c: C, d: D) = invokeAction { it(a, b, c, d) }
+
+	override fun invokeAndCancel(a: A, b: B, c: C, d: D) = invokeActionAndCancel { it(a, b, c, d) }
+}

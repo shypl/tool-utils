@@ -204,3 +204,12 @@ class OperationDepo3<A, B, C>(
 
 	override fun invokeAndCancel(a: A, b: B, c: C) = invokeAndCancelObservers { it(a, b, c) }
 }
+
+class OperationDepo4<A, B, C, D>(
+	onFill: (() -> Unit)? = null,
+	onEmpty: (() -> Unit)? = null,
+) : OperationDepo<(A, B, C, D) -> Unit>(onFill, onEmpty), Operation4<A, B, C, D> {
+	override fun invoke(a: A, b: B, c: C, d: D) = invokeObservers { it(a, b, c, d) }
+
+	override fun invokeAndCancel(a: A, b: B, c: C, d: D) = invokeAndCancelObservers { it(a, b, c, d) }
+}

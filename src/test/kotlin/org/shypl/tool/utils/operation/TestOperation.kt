@@ -37,16 +37,20 @@ class TestOperation {
 		val a0 = OperationAction0 { calls += "0" }
 		val a2 = OperationAction2<Int, String> { a, b -> calls += "$a$b" }
 		val a3 = OperationAction3<Int, String, Char> { a, b, c -> calls += "$a$b$c" }
+		val a4 = OperationAction4<Int, String, Char, Long> { a, b, c, d -> calls += "$a$b$c$d" }
 		a0()
 		a2(1, "x")
 		a3(2, "y", 'z')
+		a4(3, "y", 'z', 7L)
 		a0.invokeAndCancel()
 		a2.invokeAndCancel(3, "x")
 		a3.invokeAndCancel(4, "y", 'z')
+		a4.invokeAndCancel(5, "y", 'z', 7L)
 		a0()
 		a2(5, "x")
 		a3(6, "y", 'z')
-		assertEquals(listOf("0", "1x", "2yz", "0", "3x", "4yz"), calls)
+		a4(7, "y", 'z', 7L)
+		assertEquals(listOf("0", "1x", "2yz", "3yz7", "0", "3x", "4yz", "5yz7"), calls)
 	}
 
 	@Test
@@ -208,19 +212,24 @@ class TestOperation {
 		val d1 = OperationDepo1<Int>()
 		val d2 = OperationDepo2<Int, String>()
 		val d3 = OperationDepo3<Int, String, Char>()
+		val d4 = OperationDepo4<Int, String, Char, Long>()
 		d1.add { calls += "$it" }
 		d2.add { a, b -> calls += "$a$b" }
 		d3.add { a, b, c -> calls += "$a$b$c" }
+		d4.add { a, b, c, d -> calls += "$a$b$c$d" }
 		d1(1)
 		d2(2, "x")
 		d3(3, "y", 'z')
+		d4(3, "y", 'z', 7L)
 		d1.invokeAndCancel(4)
 		d2.invokeAndCancel(5, "x")
 		d3.invokeAndCancel(6, "y", 'z')
+		d4.invokeAndCancel(6, "y", 'z', 7L)
 		d1(7)
 		d2(8, "x")
 		d3(9, "y", 'z')
-		assertEquals(listOf("1", "2x", "3yz", "4", "5x", "6yz"), calls)
+		d4(9, "y", 'z', 7L)
+		assertEquals(listOf("1", "2x", "3yz", "3yz7", "4", "5x", "6yz", "6yz7"), calls)
 	}
 
 	@Test

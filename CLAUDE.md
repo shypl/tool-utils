@@ -17,7 +17,7 @@ Layers build on each other bottom-up, so changes near the bottom propagate widel
 - `Assistant` **never runs code inside the call**: `Worker` schedules each next task through it and would overflow the stack otherwise.
 - `ErrorHandler` is the universal failure sink: use `catching({ message }) { … }` / `handleCaughtError` (inside your own `catch`) / `handleErrorFullSafety`, never raw `handleError`; none of them throws. Every `Throwable`, `VirtualMachineError` included, is reported and swallowed: no special handling of "fatal" errors by design, reacting to them is up to the application.
 - `Composite*` / `Late*` lifecycle wrappers propagate target errors to the caller (`Composite*` via `forEachSafely`).
-- `operation`: per-arity `Operation0..3` / `OperationAction0..3` / `OperationDepo0..3` over sealed bases whose `internal inline` helpers keep invocation free of lambda allocations; they propagate errors to the caller, not to `ErrorHandler`. `OperationDepo` is copy-on-write (lock-free `invoke`); its `onFill` / `onEmpty` are called under the depo lock (to keep them alternating) — the only callbacks here called under a lock.
+- `operation`: per-arity `Operation0..4` / `OperationAction0..4` / `OperationDepo0..4` over sealed bases whose `internal inline` helpers keep invocation free of lambda allocations; they propagate errors to the caller, not to `ErrorHandler`. `OperationDepo` is copy-on-write (lock-free `invoke`); its `onFill` / `onEmpty` are called under the depo lock (to keep them alternating) — the only callbacks here called under a lock.
 
 ## Pitfalls
 
